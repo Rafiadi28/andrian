@@ -43,7 +43,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
         } else {
             $parsedData = $_SESSION['import_preview_data'];
             try {
-                $importer = new AnalisisKreditImporter(__DIR__ . '/../assets/template/Template_Import_Analisis_Kredit_Bank_Wonosobo.xlsx');
+                $importer = new AnalisisKreditImporter();
                 // Simpan ke database
                 $newId = $importer->saveToDatabase($pdo, $parsedData, (int) $_SESSION['user_id']);
 
@@ -67,34 +67,81 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     }
 }
 
+// Helper: cari direktori sementara yang benar-benar writable di server
+$resolveWritableImportTempDir = static function (): ?string {
+    $candidates = [
+        __DIR__ . '/../assets/uploads/temp',
+        rtrim((string) sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'bankwonosobo_import',
+        __DIR__ . '/../backups/temp',
+    ];
+    foreach ($candidates as $dir) {
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+        if (is_dir($dir)) {
+            if (is_writable($dir)) {
+                return $dir;
+            }
+            // Fallback probe untuk ACL Windows / mount tertentu
+            $probe = rtrim($dir, '/\\') . DIRECTORY_SEPARATOR . '.probe_' . bin2hex(random_bytes(3));
+            if (@file_put_contents($probe, '1') !== false) {
+                @unlink($probe);
+                return $dir;
+            }
+        }
+    }
+    return null;
+};
+
 // 3. ACTION: UPLOAD & PROCESS PREVIEW
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'upload_excel') {
     if (!verifyCsrfToken($_POST['csrf_token'] ?? '')) {
         $flash_error = 'Token keamanan tidak valid. Silakan muat ulang halaman.';
     } elseif (!isset($_FILES['excel_file']) || $_FILES['excel_file']['error'] !== UPLOAD_ERR_OK) {
         $errCode = $_FILES['excel_file']['error'] ?? -1;
-        $flash_error = 'Gagal mengunggah file Excel (Kode error: ' . $errCode . '). Pastikan file tidak rusak.';
+        $uploadErrors = [
+            UPLOAD_ERR_INI_SIZE => 'Ukuran file melebihi batas maksimal server (upload_max_filesize).',
+            UPLOAD_ERR_FORM_SIZE => 'Ukuran file melebihi batas form HTML.',
+            UPLOAD_ERR_PARTIAL => 'File hanya terunggah sebagian. Silakan ulangi upload.',
+            UPLOAD_ERR_NO_FILE => 'Belum ada file Excel yang dipilih.',
+            UPLOAD_ERR_NO_TMP_DIR => 'Direktori sementara PHP di server tidak ditemukan (hubungi administrator server).',
+            UPLOAD_ERR_CANT_WRITE => 'Server gagal menulis file upload ke disk.',
+            UPLOAD_ERR_EXTENSION => 'Upload dihentikan oleh ekstensi PHP.',
+        ];
+        $flash_error = $uploadErrors[$errCode] ?? ('Gagal mengunggah file Excel (Kode error: ' . $errCode . '). Pastikan file tidak rusak.');
     } else {
         $file = $_FILES['excel_file'];
         $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
 
-        if ($ext !== 'xlsx') {
-            $flash_error = 'Format file tidak didukung! Format file wajib berekstensi .xlsx (Microsoft Excel OpenXML).';
+        if (!in_array($ext, ['xlsx', 'xls'], true)) {
+            $flash_error = 'Format file tidak didukung! Format file wajib berekstensi .xlsx atau .xls (Microsoft Excel).';
+        } elseif ($file['size'] <= 0) {
+            $flash_error = 'File Excel yang dipilih kosong (0 byte).';
         } elseif ($file['size'] > 15 * 1024 * 1024) {
             $flash_error = 'Ukuran file terlalu besar! Maksimal ukuran file yang diizinkan adalah 15 MB.';
         } else {
-            // Pindahkan ke temporary path
-            $tempDir = __DIR__ . '/../backups/temp';
-            if (!is_dir($tempDir)) {
-                @mkdir($tempDir, 0755, true);
-            }
-            $tempFilePath = $tempDir . '/import_' . $_SESSION['user_id'] . '_' . time() . '_' . bin2hex(random_bytes(4)) . '.xlsx';
+            $tempDir = $resolveWritableImportTempDir();
+            $tempFilePath = null;
+            $readPath = null;
 
-            if (!move_uploaded_file($file['tmp_name'], $tempFilePath)) {
-                $flash_error = 'Gagal memindahkan file upload ke direktori sementara server.';
+            if ($tempDir !== null) {
+                $candidatePath = rtrim($tempDir, '/\\') . DIRECTORY_SEPARATOR . 'import_' . $_SESSION['user_id'] . '_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+                if (@move_uploaded_file($file['tmp_name'], $candidatePath)) {
+                    $tempFilePath = $candidatePath;
+                    $readPath = $candidatePath;
+                }
+            }
+
+            // Fallback: baca langsung dari PHP upload tmp_name jika seluruh folder temp project/sys tidak dapat ditulisi move_uploaded_file
+            if ($readPath === null && !empty($file['tmp_name']) && is_uploaded_file($file['tmp_name']) && is_file($file['tmp_name'])) {
+                $readPath = $file['tmp_name'];
+            }
+
+            if ($readPath === null) {
+                $flash_error = 'Gagal memindahkan file upload ke direktori sementara server. Pastikan folder assets/uploads atau sys_get_temp_dir() memiliki izin tulis.';
             } else {
                 try {
-                    $importer = new AnalisisKreditImporter($tempFilePath);
+                    $importer = new AnalisisKreditImporter($readPath);
                     $parsed = $importer->parse();
                     $valResult = $importer->validate($parsed, $pdo);
 
@@ -107,12 +154,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
                         $_SESSION['import_preview_data'] = $parsed;
                         $_SESSION['import_preview_token'] = $token;
                     }
-
-                    // Hapus file temp setelah selesai dibaca
-                    @unlink($tempFilePath);
                 } catch (Exception $e) {
-                    @unlink($tempFilePath);
                     $flash_error = 'Kesalahan membaca file Excel: ' . $e->getMessage();
+                } finally {
+                    if ($tempFilePath !== null && is_file($tempFilePath)) {
+                        @unlink($tempFilePath);
+                    }
                 }
             }
         }
@@ -422,12 +469,12 @@ $recentImports = $stmtHist->fetchAll(PDO::FETCH_ASSOC);
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
 
                         <div class="upload-dropzone" id="dropzone" onclick="document.getElementById('excelFileInput').click();">
-                            <input type="file" id="excelFileInput" name="excel_file" accept=".xlsx" onchange="handleFileSelect(this)">
+                            <input type="file" id="excelFileInput" name="excel_file" accept=".xlsx,.xls" onchange="handleFileSelect(this)">
                             <div class="upload-icon">
                                 <svg fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path></svg>
                             </div>
-                            <h4 style="margin: 0 0 0.5rem 0; font-size: 1.1rem; color: #1e293b;" id="fileNameDisplay">Klik atau Seret Berkas Excel (.xlsx) ke Sini</h4>
-                            <p style="margin: 0; color: #64748b; font-size: 0.88rem;">Mendukung berkas Microsoft Excel (.xlsx) dengan ukuran maksimal 15 MB.</p>
+                            <h4 style="margin: 0 0 0.5rem 0; font-size: 1.1rem; color: #1e293b;" id="fileNameDisplay">Klik atau Seret Berkas Excel (.xlsx / .xls) ke Sini</h4>
+                            <p style="margin: 0; color: #64748b; font-size: 0.88rem;">Mendukung berkas Microsoft Excel (.xlsx dan .xls) dengan ukuran maksimal 15 MB.</p>
                         </div>
 
                         <div style="margin-top: 1.25rem; display: flex; justify-content: flex-end;">

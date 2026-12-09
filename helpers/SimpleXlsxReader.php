@@ -258,15 +258,35 @@ class SimpleXlsxReader
         $type = (string) $c['t'];
         $val = isset($c->v) ? (string) $c->v : '';
 
+        // Error cell (#REF!, #DIV/0!, #VALUE!, #NAME?, #N/A, #NUM!)
+        if ($type === 'e') {
+            return '';
+        }
+
         // Shared string lookup
         if ($type === 's') {
             $idx = (int) $val;
-            return $this->sharedStrings[$idx] ?? '';
+            $str = $this->sharedStrings[$idx] ?? '';
+            return self::cleanCellErrorToken($str);
         }
 
-        // Inline string
-        if ($type === 'inlineStr' && isset($c->is->t)) {
-            return (string) $c->is->t;
+        // Inline string (supports <is><t> and rich <is><r><t>)
+        if ($type === 'inlineStr' && isset($c->is)) {
+            if (isset($c->is->t)) {
+                return self::cleanCellErrorToken((string) $c->is->t);
+            }
+            if (isset($c->is->r)) {
+                $text = '';
+                foreach ($c->is->r as $r) {
+                    $text .= (string) $r->t;
+                }
+                return self::cleanCellErrorToken($text);
+            }
+        }
+
+        // Formula string result
+        if ($type === 'str') {
+            return self::cleanCellErrorToken($val);
         }
 
         // Boolean
@@ -274,9 +294,40 @@ class SimpleXlsxReader
             return $val === '1';
         }
 
-        // Date detection (jika format cell menggunakan date style)
-        // Jika angka desimal tanggal Excel (contoh: 44889)
+        return self::cleanCellErrorToken($val);
+    }
+
+    /**
+     * Bersihkan token error Excel (#REF!, #N/A, NaN, dll) menjadi string kosong
+     */
+    public static function cleanCellErrorToken(string $val): string
+    {
+        $trimmed = trim($val);
+        if (in_array(strtoupper($trimmed), ['#REF!', '#DIV/0!', '#VALUE!', '#NAME?', '#N/A', '#NUM!', '#NULL!', 'NAN'], true)) {
+            return '';
+        }
         return $val;
+    }
+
+    /**
+     * Buka file Excel (.xlsx atau .xls) secara otomatis berdasarkan signature/ekstensi
+     */
+    public static function openSpreadsheet(string $filePath)
+    {
+        if (!is_file($filePath)) {
+            throw new Exception("File Excel tidak ditemukan.");
+        }
+        $fh = @fopen($filePath, 'rb');
+        if ($fh === false) {
+            throw new Exception("File Excel tidak dapat dibaca.");
+        }
+        $magic = fread($fh, 8);
+        fclose($fh);
+        if (substr($magic, 0, 4) === "PK\x03\x04") {
+            return new self($filePath);
+        }
+        require_once __DIR__ . '/SimpleXlsReader.php';
+        return new SimpleXlsReader($filePath);
     }
 
     /**
@@ -316,21 +367,50 @@ class SimpleXlsxReader
         }
 
         $str = trim((string) $val);
+        if (self::cleanCellErrorToken($str) === '') {
+            return null;
+        }
 
         // Jika format sudah YYYY-MM-DD
         if (preg_match('/^(\d{4})-(\d{2})-(\d{2})/', $str, $m)) {
-            return "{$m[1]}-{$m[2]}-{$m[3]}";
+            if (checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+                return "{$m[1]}-{$m[2]}-{$m[3]}";
+            }
         }
 
         // Jika format DD/MM/YYYY atau DD-MM-YYYY
         if (preg_match('/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/', $str, $m)) {
-            $d = str_pad($m[1], 2, '0', STR_PAD_LEFT);
-            $mo = str_pad($m[2], 2, '0', STR_PAD_LEFT);
-            return "{$m[3]}-{$mo}-{$d}";
+            $d = (int) $m[1];
+            $mo = (int) $m[2];
+            $y = (int) $m[3];
+            if (checkdate($mo, $d, $y)) {
+                return sprintf('%04d-%02d-%02d', $y, $mo, $d);
+            }
         }
 
-        // Jika angka serial Excel (misal 23179 s/d 60000)
-        if (is_numeric($str) && (float)$str > 1000 && (float)$str < 100000) {
+        // Jika format teks bulan Indonesia (misal: 17 Juni 1963 / 24 Nov 2026)
+        $bulanMap = [
+            'januari' => 1, 'jan' => 1, 'februari' => 2, 'feb' => 2,
+            'maret' => 3, 'mar' => 3, 'april' => 4, 'apr' => 4,
+            'mei' => 5, 'may' => 5, 'juni' => 6, 'jun' => 6,
+            'juli' => 7, 'jul' => 7, 'agustus' => 8, 'agu' => 8, 'ags' => 8, 'aug' => 8,
+            'september' => 9, 'sep' => 9, 'oktober' => 10, 'okt' => 10, 'oct' => 10,
+            'november' => 11, 'nov' => 11, 'desember' => 12, 'des' => 12, 'dec' => 12,
+        ];
+        if (preg_match('/^(\d{1,2})[\s\-]+([a-zA-Z]+)[\s\-]+(\d{4})$/', $str, $m)) {
+            $moKey = strtolower($m[2]);
+            if (isset($bulanMap[$moKey])) {
+                $d = (int) $m[1];
+                $mo = $bulanMap[$moKey];
+                $y = (int) $m[3];
+                if (checkdate($mo, $d, $y)) {
+                    return sprintf('%04d-%02d-%02d', $y, $mo, $d);
+                }
+            }
+        }
+
+        // Jika angka serial Excel (misal 1000 s/d 100000)
+        if (is_numeric($str) && (float) $str > 1000 && (float) $str < 100000) {
             $days = (int) floor((float) $str);
             // Excel epoch dimulai 1899-12-30 karena bug tahun kabisat 1900
             $unixTimestamp = ($days - 25569) * 86400;
@@ -348,19 +428,61 @@ class SimpleXlsxReader
 
     /**
      * Helper untuk membersihkan nilai nominal uang menjadi float
+     * Mendukung angka mentah OpenXML/BIFF8 (mis. 2666765.6425823057, 1.5E-2)
+     * maupun format teks Rupiah/US (Rp 55.000.000, Rp 108,815,000, 55.000.000,50).
      */
     public static function parseCurrencyValue($val): float
     {
-        if ($val === null || trim((string) $val) === '') {
+        if ($val === null) {
             return 0.0;
+        }
+        if (is_int($val) || is_float($val)) {
+            return is_nan((float) $val) ? 0.0 : (float) $val;
         }
 
         $str = trim((string) $val);
-        // Buang prefix Rp, simbol uang, dan spasi
-        $str = preg_replace('/[Rp\s\$\.]/i', '', $str);
-        // Jika ada koma sebagai pemisah desimal
-        $str = str_replace(',', '.', $str);
-        
-        return floatval($str);
+        if ($str === '' || self::cleanCellErrorToken($str) === '') {
+            return 0.0;
+        }
+
+        // Jika sudah numeric standar (termasuk float desimal '.' atau scientific notation seperti 1.5E-2)
+        if (is_numeric($str)) {
+            return (float) $str;
+        }
+
+        // Buang prefix mata uang (Rp, IDR, $, spasi, simbol non-numerik kecuali .,+-)
+        $str = preg_replace('/[^\d\.,\-]/', '', $str);
+        if ($str === '' || $str === '-') {
+            return 0.0;
+        }
+
+        $hasDot = strpos($str, '.') !== false;
+        $hasComma = strpos($str, ',') !== false;
+
+        if ($hasDot && $hasComma) {
+            // Tentukan pemisah desimal berdasarkan posisi terakhir
+            if (strrpos($str, ',') > strrpos($str, '.')) {
+                // Format Indonesia/Eropa: 55.000.000,50
+                $str = str_replace('.', '', $str);
+                $str = str_replace(',', '.', $str);
+            } else {
+                // Format US/Excel: 108,815,000.50
+                $str = str_replace(',', '', $str);
+            }
+        } elseif ($hasComma) {
+            // Jika koma dipakai sebagai pemisah ribuan (mis. 108,815,000 atau 23,750,000)
+            if (preg_match('/^\-?\d{1,3}(,\d{3})+$/', $str)) {
+                $str = str_replace(',', '', $str);
+            } else {
+                $str = str_replace(',', '.', $str);
+            }
+        } elseif ($hasDot) {
+            // Jika titik dipakai sebagai pemisah ribuan Indonesia (mis. 55.000.000 atau 1.500)
+            if (preg_match('/^\-?\d{1,3}(\.\d{3})+$/', $str)) {
+                $str = str_replace('.', '', $str);
+            }
+        }
+
+        return is_numeric($str) ? (float) $str : 0.0;
     }
 }

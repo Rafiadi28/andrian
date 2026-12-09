@@ -3631,9 +3631,59 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                     setField('neraca_pinjaman_bawon', P.neraca.pasiva_hutang_bank);
                     setField('neraca_hutang_lain', P.neraca.pasiva_hutang_lain);
                     setField('neraca_modal', P.neraca.pasiva_modal);
+
+                    // Isi rincian Tanah & Kendaraan di Neraca agar calcNeraca() tidak me-reset ke 0
+                    var tc = document.getElementById('tanah-container');
+                    if (tc && tc.querySelectorAll('input[name="tanah_nilai[]"]').length === 0 && parseFloat(P.neraca.aktiva_tanah) > 0 && typeof createTanahRow === 'function') {
+                        var tRow = createTanahRow();
+                        var tLoc = tRow.querySelector('input[name="tanah_lokasi[]"]');
+                        var tVal = tRow.querySelector('input[name="tanah_nilai[]"]');
+                        if (tLoc) tLoc.value = 'Tanah & Bangunan';
+                        if (tVal) tVal.value = P.neraca.aktiva_tanah;
+                        tc.appendChild(tRow);
+                    }
+                    var kc = document.getElementById('kend-container');
+                    if (kc && kc.querySelectorAll('input[name="kendaraan_nilai[]"]').length === 0 && parseFloat(P.neraca.aktiva_kendaraan) > 0 && typeof createKendRow === 'function') {
+                        var kRow = createKendRow();
+                        var kJns = kRow.querySelector('input[name="kendaraan_jenis[]"]');
+                        var kVal = kRow.querySelector('input[name="kendaraan_nilai[]"]');
+                        if (kJns) kJns.value = 'Kendaraan Bermotor';
+                        if (kVal) kVal.value = P.neraca.aktiva_kendaraan;
+                        kc.appendChild(kRow);
+                    }
+
+                    // Prefill Neraca Sesudah Kredit jika tersimpan
+                    if (P.neraca.aktiva_kas_sesudah != null) setField('neraca_kas_sesudah', P.neraca.aktiva_kas_sesudah);
+                    if (P.neraca.aktiva_tabungan_sesudah != null) setField('neraca_bank_sesudah', P.neraca.aktiva_tabungan_sesudah);
+                    if (P.neraca.aktiva_tanah_sesudah != null) setField('neraca_tanah_sesudah', P.neraca.aktiva_tanah_sesudah);
+                    if (P.neraca.aktiva_kendaraan_sesudah != null) setField('neraca_kendaraan_sesudah', P.neraca.aktiva_kendaraan_sesudah);
+                    if (P.neraca.aktiva_stok_sesudah != null) setField('neraca_stok_sesudah', P.neraca.aktiva_stok_sesudah);
+                    if (P.neraca.aktiva_lainnya_sesudah != null) setField('neraca_lainnya_sesudah', P.neraca.aktiva_lainnya_sesudah);
+                    if (P.neraca.pasiva_hutang_bank_sesudah != null) setField('neraca_pinjaman_bri_sesudah', P.neraca.pasiva_hutang_bank_sesudah);
+                    if (P.neraca.pasiva_hutang_lain_sesudah != null) setField('neraca_hutang_lain_sesudah', P.neraca.pasiva_hutang_lain_sesudah);
+                    if (P.neraca.pasiva_pinjaman_bawon_sesudah != null) {
+                        var plafVal = parseFloat(pg.jumlah_kredit) || 0;
+                        var bawonBase = Math.max(0, (parseFloat(P.neraca.pasiva_pinjaman_bawon_sesudah) || 0) - plafVal);
+                        setField('neraca_pinjaman_bawon_sesudah', bawonBase);
+                    }
                 }
                 if (P.analisa_5c) {
                     var a = P.analisa_5c;
+                    var prefill6cDrops = function (cat, scoreVal) {
+                        var sv = parseInt(scoreVal, 10);
+                        if (!isNaN(sv) && sv >= 1 && sv <= 5) {
+                            document.querySelectorAll('.' + cat + '-6c').forEach(function (sel) {
+                                if (!sel.value) sel.value = String(sv);
+                            });
+                        }
+                    };
+                    prefill6cDrops('character', a.character_score);
+                    prefill6cDrops('capacity', a.capacity_score);
+                    prefill6cDrops('capital', a.capital_score);
+                    prefill6cDrops('condition', a.condition_score);
+                    prefill6cDrops('collateral', a.collateral_score);
+                    prefill6cDrops('constraint', a.constraint_score);
+
                     setField('score_character', a.character_score);
                     setField('score_capacity', a.capacity_score);
                     setField('score_capital', a.capital_score);
@@ -3711,6 +3761,15 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                 if (typeof calc6C === 'function') calc6C();
                 if (typeof recalcAgunanTotals === 'function') recalcAgunanTotals();
                 if (typeof updateScoringSummary === 'function') updateScoringSummary();
+                if (P.analisa_5c) {
+                    var a5 = P.analisa_5c;
+                    if (a5.catatan_character) setField('catatan_character', a5.catatan_character);
+                    if (a5.catatan_capacity) setField('catatan_capacity', a5.catatan_capacity);
+                    if (a5.catatan_capital) setField('catatan_capital', a5.catatan_capital);
+                    if (a5.catatan_collateral) setField('catatan_collateral', a5.catatan_collateral);
+                    if (a5.catatan_condition) setField('catatan_condition', a5.catatan_condition);
+                    if (a5.catatan_constraint_risk) setField('catatan_constraint', a5.catatan_constraint_risk);
+                }
             });
         })();
 

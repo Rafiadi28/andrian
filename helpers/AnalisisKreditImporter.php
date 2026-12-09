@@ -1,47 +1,60 @@
 <?php
 require_once __DIR__ . '/SimpleXlsxReader.php';
+require_once __DIR__ . '/SimpleXlsReader.php';
 require_once __DIR__ . '/../includes/functions.php';
 
 /**
  * AnalisisKreditImporter
- * 
- * Service untuk memproses import file Excel (.xlsx) Analisis Kredit PT. BPR Bank Wonosobo (Perseroda).
- * Mendukung pembacaan template resmi 10 sheet serta auto-detection format referensi.
+ *
+ * Service untuk memproses import file Excel (.xlsx & .xls) Analisis Kredit PT. BPR Bank Wonosobo (Perseroda).
+ * Mendukung pembacaan template resmi 10 sheet serta auto-detection workbook standar Bank Wonosobo.
  */
 class AnalisisKreditImporter
 {
-    private $reader;
+    private $reader = null;
     private $filePath;
     private $validationErrors = [];
     private $validationWarnings = [];
 
-    public function __construct(string $filePath)
+    public function __construct(?string $filePath = null)
     {
         $this->filePath = $filePath;
-        $this->reader = new SimpleXlsxReader($filePath);
+        if ($filePath !== null && $filePath !== '') {
+            $this->reader = SimpleXlsxReader::openSpreadsheet($filePath);
+        }
     }
 
     /**
-     * Membaca dan mem-parsing seluruh data dari file Excel
+     * Membaca dan mem-parsing seluruh data dari file Excel (.xlsx / .xls)
      */
     public function parse(): array
     {
+        if (!$this->reader) {
+            throw new Exception("Tidak ada file Excel yang dimuat untuk diparse.");
+        }
+
         $this->validationErrors = [];
         $this->validationWarnings = [];
-
-        $sheetNames = $this->reader->getSheetNames();
 
         // Cek apakah format template standar 10 sheet
         if ($this->reader->hasSheet('DATA NASABAH')) {
             return $this->parseStandardTemplate();
         }
 
-        // Cek apakah format referensi legacy Bank Wonosobo (ada sheet 'DATA AWAL NASABAH' atau 'MASTER NASABAH')
-        if ($this->reader->hasSheet('DATA AWAL NASABAH') || $this->reader->hasSheet('MASTER NASABAH')) {
+        // Cek apakah format workbook standar Bank Wonosobo (DATA AWAL NASABAH / MASTER NASABAH / ANALISIS)
+        if (
+            $this->reader->hasSheet('DATA AWAL NASABAH')
+            || $this->reader->hasSheet('MASTER NASABAH')
+            || $this->reader->hasSheet('ANALISIS')
+        ) {
             return $this->parseLegacyReference();
         }
 
-        throw new Exception("Format template Excel tidak dikenali. Pastikan Anda mengunggah Template Resmi Analisis Kredit Bank Wonosobo.");
+        $sheetsFound = implode(', ', array_slice($this->reader->getSheetNames(), 0, 8));
+        throw new Exception(
+            "Format template Excel tidak dikenali (Sheet ditemukan: " . ($sheetsFound ?: 'kosong') . "). " .
+            "Pastikan Anda mengunggah Template Resmi Analisis Kredit Bank Wonosobo atau file Excel analisa kredit Bank Wonosobo (.xls / .xlsx)."
+        );
     }
 
     /**
@@ -68,6 +81,22 @@ class AnalisisKreditImporter
         $cdd = $dataCddRows[0] ?? [];
         $catatan = $dataCatatanRows[0] ?? [];
 
+        if (!empty($nasabah['no_hp'])) {
+            $nasabah['no_hp'] = $this->normalizePhone($nasabah['no_hp']);
+        }
+        if (!empty($nasabah['nik'])) {
+            $nasabah['nik'] = preg_replace('/[^\d]/', '', (string) $nasabah['nik']);
+        }
+
+        // Normalisasi bunga jika ditulis sebagai desimal (0.15 -> 15)
+        if (isset($pinjaman['suku_bunga_tahunan']) && $pinjaman['suku_bunga_tahunan'] !== '') {
+            $bunga = SimpleXlsxReader::parseCurrencyValue($pinjaman['suku_bunga_tahunan']);
+            if ($bunga > 0 && $bunga <= 1) {
+                $bunga = $bunga * 100;
+            }
+            $pinjaman['suku_bunga_tahunan'] = $bunga;
+        }
+
         return [
             'format' => 'standard_10_sheets',
             'nasabah' => $nasabah,
@@ -83,7 +112,8 @@ class AnalisisKreditImporter
     }
 
     /**
-     * Fallback parsing untuk file referensi legacy bank (seperti MUHOTIB...xlsx)
+     * Dynamic parsing untuk workbook analisa kredit Bank Wonosobo (.xls / .xlsx)
+     * (sheet: MASTER NASABAH, DATA AWAL NASABAH, ANALISIS, TANAH BANGUNAN, KENDARAAN, DEPOSITO, NERACA, 6 C, SCORE, CDD)
      */
     private function parseLegacyReference(): array
     {
@@ -92,221 +122,1248 @@ class AnalisisKreditImporter
         $rawAnalisis = $this->reader->hasSheet('ANALISIS') ? $this->reader->readSheetRaw('ANALISIS') : [];
         $rawTanah = $this->reader->hasSheet('TANAH BANGUNAN') ? $this->reader->readSheetRaw('TANAH BANGUNAN') : [];
         $rawKendaraan = $this->reader->hasSheet('KENDARAAN') ? $this->reader->readSheetRaw('KENDARAAN') : [];
+        $rawDeposito2 = $this->reader->hasSheet('DEPOSITO (2)') ? $this->reader->readSheetRaw('DEPOSITO (2)') : [];
+        $rawDeposito1 = $this->reader->hasSheet('DEPOSITO') ? $this->reader->readSheetRaw('DEPOSITO') : [];
         $rawNeraca = $this->reader->hasSheet('NERACA') ? $this->reader->readSheetRaw('NERACA') : [];
         $raw6C = $this->reader->hasSheet('6 C') ? $this->reader->readSheetRaw('6 C') : [];
+        $rawScore = $this->reader->hasSheet('SCORE') ? $this->reader->readSheetRaw('SCORE') : [];
+        $rawCddTdk = $this->reader->hasSheet('CDD TDK SDRHN') ? $this->reader->readSheetRaw('CDD TDK SDRHN') : [];
+        $rawCddSdr = $this->reader->hasSheet('CDD SDHRN') ? $this->reader->readSheetRaw('CDD SDHRN') : [];
 
-        // Helper cari value berdasarkan label pada kolom A
-        $getValAwal = function ($label) use ($rawAwal) {
-            foreach ($rawAwal as $rNum => $cells) {
-                if (isset($cells[1]) && stripos($cells[1], $label) !== false) {
-                    return $cells[2] ?? '';
-                }
-            }
-            return '';
-        };
+        // -----------------------------------------------------------------
+        // 1. MASTER NASABAH (opsional, untuk pelengkap CIF, JK, NPWP, wilayah)
+        // -----------------------------------------------------------------
+        $masterInfo = $this->extractMasterNasabah($rawMaster);
 
-        $namaDebitur = $getValAwal('NAMA DEBITUR');
-        $pekerjaan = $getValAwal('PEKERJAAN');
-        $alamatKtp = $getValAwal('ALAMAT SESUAI KTP');
-        $noHp = $getValAwal('NO HP');
-        $nik = $getValAwal('NO KTP');
-        $plafon = SimpleXlsxReader::parseCurrencyValue($getValAwal('PLAFON'));
-        $jangkaWaktu = (int) $getValAwal('JANGKA WAKTU');
-        $sukuBunga = (float) $getValAwal('BUNGA');
-        if ($sukuBunga > 0 && $sukuBunga <= 1) {
-            $sukuBunga = $sukuBunga * 100; // konversi 0.15 jadi 15%
-        }
-        $ibuKandung = $getValAwal('NAMA IBU KANDUNG');
-        $tujuan = $getValAwal('TUJUAN PINJAMAN');
-        $instansi = $getValAwal('NAMA INSTANSI');
-        $pinjamanKe = (int) $getValAwal('PINJAMAN KE') ?: 1;
+        // -----------------------------------------------------------------
+        // 2. DATA AWAL NASABAH (pemohon, pasangan, pekerjaan, pinjaman)
+        // -----------------------------------------------------------------
+        $awal = $this->extractDataAwalNasabah($rawAwal);
 
-        // Cari tanggal lahir & tempat lahir
-        $ttlDebitur = $getValAwal('TTL');
-        $tempatLahir = 'WONOSOBO';
-        $tglLahir = '1980-01-01';
-        if ($ttlDebitur && strpos($ttlDebitur, ',') !== false) {
-            $parts = explode(',', $ttlDebitur, 2);
-            $tempatLahir = trim($parts[0]);
-            $tglLahir = SimpleXlsxReader::parseDateValue(trim($parts[1])) ?: '1980-01-01';
-        }
+        // -----------------------------------------------------------------
+        // 3. ANALISIS (kondisi keuangan, usaha, pengeluaran, RPC)
+        // -----------------------------------------------------------------
+        $analisis = $this->extractAnalisisSheet($rawAnalisis);
 
-        // Pasangan
-        $namaPasangan = $getValAwal('SUAMI/ISTRI');
+        // -----------------------------------------------------------------
+        // 4. NERACA (sebelum & sesudah kredit + detail analisa usaha)
+        // -----------------------------------------------------------------
+        $neraca = $this->extractNeracaSheet($rawNeraca);
 
-        // Parse agunan tanah
+        // -----------------------------------------------------------------
+        // 5. AGUNAN: TANAH BANGUNAN, KENDARAAN, DEPOSITO
+        // -----------------------------------------------------------------
+        $alamatDefault = $awal['alamat_ktp'] ?: ($analisis['alamat_sekarang'] ?? '');
+        $namaDebitur = $awal['nama_debitur'] ?: ($masterInfo['nama'] ?? ($analisis['nama_debitur'] ?? ''));
+
         $agunanList = [];
-        if (!empty($rawTanah)) {
-            $shmNo = '';
-            $atasNama = $namaDebitur;
-            $luasTanah = 0;
-            $luasBangunan = 0;
-            $nilaiPasar = 0;
-            $nilaiTaksasi = 0;
-            $nilaiLikuidasi = 0;
-
-            foreach ($rawTanah as $rNum => $cells) {
-                $rowStr = implode(' | ', $cells);
-                if (stripos($rowStr, 'SHM') !== false && preg_match('/SHM[^\s\|]*/i', $rowStr, $m)) {
-                    $shmNo = $m[0];
+        foreach ($this->extractTanahBangunan($rawTanah, $namaDebitur, $alamatDefault) as $agTanah) {
+            $agunanList[] = $agTanah;
+        }
+        foreach ($this->extractKendaraan($rawKendaraan, $namaDebitur, $alamatDefault) as $agKend) {
+            $agunanList[] = $agKend;
+        }
+        $depositoRows = !empty($rawDeposito2) ? $rawDeposito2 : $rawDeposito1;
+        foreach ($this->extractDeposito($depositoRows, $namaDebitur, $alamatDefault) as $agDep) {
+            $agunanList[] = $agDep;
+        }
+        // Cek sheet DEPOSITO kedua jika DEPOSITO (2) dan DEPOSITO sama-sama terisi berbeda
+        if (!empty($rawDeposito2) && !empty($rawDeposito1)) {
+            $existingBilyet = array_column($agunanList, 'nomor_dokumen');
+            foreach ($this->extractDeposito($rawDeposito1, $namaDebitur, $alamatDefault) as $agDep2) {
+                if (!in_array($agDep2['nomor_dokumen'], $existingBilyet, true)) {
+                    $agunanList[] = $agDep2;
                 }
-                if (isset($cells[2]) && stripos($cells[2], 'Luas Tanah') !== false) {
-                    $luasTanah = (float) ($cells[11] ?? $cells[4] ?? 0);
-                }
-                if (isset($cells[2]) && stripos($cells[2], 'Luas Bangunan') !== false) {
-                    $luasBangunan = (float) ($cells[11] ?? $cells[4] ?? 0);
-                }
-                if (isset($cells[2]) && stripos($cells[2], 'TOTAL NILAI WAJAR') !== false) {
-                    $nilaiPasar = SimpleXlsxReader::parseCurrencyValue($cells[11] ?? $cells[4] ?? 0);
-                }
-                if (isset($cells[2]) && stripos($cells[2], 'NILAI TAKSASI') !== false) {
-                    $nilaiTaksasi = SimpleXlsxReader::parseCurrencyValue($cells[11] ?? $cells[4] ?? 0);
-                }
-                if (isset($cells[2]) && stripos($cells[2], 'NILAI LIKUIDASI') !== false) {
-                    $nilaiLikuidasi = SimpleXlsxReader::parseCurrencyValue($cells[11] ?? $cells[4] ?? 0);
-                }
-            }
-
-            if ($nilaiTaksasi > 0 || $shmNo !== '') {
-                $agunanList[] = [
-                    'jenis_agunan' => 'tanah_bangunan',
-                    'nama_pemilik' => $atasNama,
-                    'hubungan_debitur' => 'SENDIRI',
-                    'alamat_agunan' => $alamatKtp,
-                    'nomor_dokumen' => $shmNo ?: 'SHM',
-                    'jenis_surat' => 'SHM',
-                    'luas_tanah' => $luasTanah,
-                    'luas_bangunan' => $luasBangunan,
-                    'harga_tanah_m2' => 0,
-                    'nilai_pasar' => $nilaiPasar ?: $nilaiTaksasi,
-                    'persen_taksasi' => 70,
-                    'nilai_taksasi' => $nilaiTaksasi,
-                    'nilai_likuidasi' => $nilaiLikuidasi,
-                    'keterangan_agunan' => 'Agunan tanah & bangunan dari file referensi.'
-                ];
             }
         }
 
-        // Parse agunan kendaraan jika ada
-        if (!empty($rawKendaraan)) {
-            $merk = '';
-            $nopol = '';
-            $taksasiKend = 0;
-            foreach ($rawKendaraan as $rNum => $cells) {
-                $rowStr = implode(' | ', $cells);
-                if (stripos($rowStr, 'Merk/type') !== false) {
-                    $merk = $cells[11] ?? $cells[4] ?? '';
-                }
-                if (stripos($rowStr, 'No Polisi') !== false) {
-                    $nopol = $cells[11] ?? $cells[4] ?? '';
-                }
-                if (stripos($rowStr, 'NILAI TAKSASI BANK') !== false) {
-                    $taksasiKend = SimpleXlsxReader::parseCurrencyValue($cells[11] ?? $cells[4] ?? 0);
-                }
-            }
-            if ($taksasiKend > 0 || $nopol !== '') {
-                $agunanList[] = [
-                    'jenis_agunan' => 'kendaraan',
-                    'nama_pemilik' => $namaDebitur,
-                    'hubungan_debitur' => 'SENDIRI',
-                    'alamat_agunan' => $alamatKtp,
-                    'nomor_dokumen' => $nopol ?: 'BPKB',
-                    'jenis_surat' => 'BPKB',
-                    'merk_kendaraan' => $merk ?: 'Kendaraan',
-                    'tipe_kendaraan' => '',
-                    'tahun_pembuatan' => date('Y') - 5,
-                    'no_polisi' => $nopol,
-                    'no_rangka' => '',
-                    'no_mesin' => '',
-                    'nilai_pasar' => $taksasiKend * 1.4,
-                    'persen_taksasi' => 70,
-                    'nilai_taksasi' => $taksasiKend,
-                    'nilai_likuidasi' => $taksasiKend * 0.7,
-                    'keterangan_agunan' => 'Agunan kendaraan bermotor.'
-                ];
-            }
+        // -----------------------------------------------------------------
+        // 6. ANALISIS 6C & SCORE
+        // -----------------------------------------------------------------
+        $score6C = $this->extract6CAndScore($raw6C, $rawScore);
+
+        // -----------------------------------------------------------------
+        // 7. CDD
+        // -----------------------------------------------------------------
+        $cdd = $this->extractCddSheet($rawCddTdk, $rawCddSdr, $masterInfo);
+
+        // Gabungkan & sinkronkan nilai antar-sheet
+        $tglAnalisa = $awal['tanggal_analisa'] ?: ($score6C['tanggal'] ?? date('Y-m-d'));
+        $nik = preg_replace('/[^\d]/', '', (string) ($awal['nik'] ?: ($masterInfo['nik'] ?? '') ?: ($cdd['nik'] ?? '')));
+        $noHp = $this->normalizePhone($awal['no_hp'] ?: ($masterInfo['no_hp'] ?? '') ?: ($analisis['no_hp'] ?? ''));
+        $pekerjaanText = $awal['pekerjaan'] ?: ($masterInfo['pekerjaan'] ?? '') ?: ($analisis['pekerjaan'] ?? 'WIRASWASTA');
+
+        $namaPasangan = $awal['nama_pasangan'] ?: ($analisis['nama_pasangan'] ?? '') ?: ($cdd['nama_ahli_waris'] ?? '');
+        $statusKawin = $masterInfo['status_perkawinan'] ?? ($namaPasangan !== '' ? 'menikah' : 'lajang');
+        $jk = $masterInfo['jenis_kelamin'] ?? ($cdd['jenis_kelamin'] ?? 'L');
+
+        $plafon = $awal['plafon'] ?: ($analisis['plafon'] ?? 0) ?: ($score6C['plafon'] ?? 0);
+        $jw = $awal['jangka_waktu'] ?: ($analisis['jangka_waktu'] ?? 0) ?: ($score6C['jangka_waktu'] ?? 12);
+        $sukuBunga = $awal['suku_bunga'] ?: ($analisis['suku_bunga'] ?? 0) ?: ($score6C['suku_bunga'] ?? 15.0);
+        $angsuranEst = $awal['angsuran_estimasi'] ?: ($analisis['angsuran_estimasi'] ?? 0);
+        if ($angsuranEst <= 0 && !empty($score6C['angsuran_6c'])) {
+            $angsuranEst = $score6C['angsuran_6c'];
         }
+
+        $tujuan = $awal['tujuan_pinjaman'] ?: ($analisis['tujuan_pinjaman'] ?? 'Modal Usaha / Konsumtif');
+        $jenisPinjaman = $awal['jenis_pinjaman'] ?: 'KREDIT UMUM BULANAN';
+        $jenisPenggunaan = $awal['jenis_penggunaan'] ?: '';
+        $sistemAngsuran = $this->detectSistemAngsuran($jenisPinjaman, $tujuan);
+
+        $namaUsaha = $awal['nama_instansi'] ?: ($analisis['nama_usaha'] ?? '') ?: ($pekerjaanText ?: 'Usaha Debitur');
+        $bidangUsaha = $analisis['bidang_usaha'] ?: ($awal['departemen_bagian'] ?: 'PERDAGANGAN');
+        $alamatUsaha = $analisis['alamat_usaha'] ?: ($awal['alamat_instansi'] ?: $awal['alamat_pekerjaan']);
+        $lamaUsaha = $awal['lama_usaha'] ?: ($analisis['lama_usaha'] ?? '');
+
+        $omzet = $analisis['omzet_per_bulan'] ?: ($neraca['omzet_per_bulan'] ?? 0);
+        $hpp = $analisis['hpp'] ?: ($neraca['hpp'] ?? 0);
+        $biayaTk = $analisis['biaya_tenaga_kerja'] ?: ($neraca['biaya_tenaga_kerja'] ?? 0);
+        $biayaOps = $analisis['biaya_operasional'] ?: ($neraca['biaya_operasional'] ?? 0);
+        $biayaSewa = $neraca['biaya_sewa'] ?? 0;
+        $biayaLain = $analisis['biaya_lainnya'] ?: ($neraca['biaya_lainnya'] ?? 0);
+        $pendapatanLain = ($analisis['pendapatan_lain'] ?? 0) + ($analisis['pendapatan_pasangan'] ?? 0);
+        $labaBersihUsaha = $analisis['pendapatan_bersih_usaha'] ?: ($neraca['keuntungan_bersih'] ?? 0);
+        if ($labaBersihUsaha <= 0 && $omzet > 0) {
+            $labaBersihUsaha = ($omzet + $pendapatanLain) - ($hpp + $biayaTk + $biayaOps + $biayaSewa + $biayaLain);
+        }
+
+        $pengRumahTangga = $analisis['pengeluaran_rumah_tangga'] ?: ($neraca['pengeluaran_rumah_tangga'] ?? 0);
+        $pengListrikAir = $analisis['pengeluaran_listrik_air'] ?: ($neraca['pengeluaran_listrik_air'] ?? 0);
+        $pengAngsuranBank = $analisis['pengeluaran_angsuran_bank'] ?: ($neraca['pengeluaran_angsuran_bank'] ?? 0);
+        $pengAngsuranBawon = $analisis['pengeluaran_angsuran_bawon'] ?: ($neraca['pengeluaran_angsuran_bawon'] ?? 0);
+        $pengSosial = $analisis['pengeluaran_sosial_lain'] ?: ($neraca['pengeluaran_sosial_lain'] ?? 0);
+        $totalPengeluaran = $analisis['total_pengeluaran'] ?: ($neraca['total_pengeluaran'] ?? 0);
+        if ($totalPengeluaran <= 0) {
+            $totalPengeluaran = $pengRumahTangga + $pengListrikAir + $pengAngsuranBank + $pengAngsuranBawon + $pengSosial;
+        }
+        $pendapatanBersih = $analisis['pendapatan_bersih'] ?: ($labaBersihUsaha - $totalPengeluaran);
+        $repaymentCapacity = $analisis['repayment_capacity'] ?: ($neraca['repayment_capacity'] ?? 0);
+        if ($repaymentCapacity <= 0 && $pendapatanBersih > 0) {
+            $repaymentCapacity = $pendapatanBersih * 0.75;
+        }
+
+        // Neraca: jika lembar NERACA kosong, ambil taksasi/pasar dari agunan bila ada
+        $aktTanah = $neraca['aktiva_tanah'] ?? 0;
+        $aktKend = $neraca['aktiva_kendaraan'] ?? 0;
+        $totAkt = $neraca['total_aktiva'] ?? 0;
+        $pasBank = $neraca['pasiva_hutang_bank'] ?? 0;
+        $pasBawon = $neraca['pasiva_hutang_bawon'] ?? 0;
+        $pasLain = $neraca['pasiva_hutang_lain'] ?? 0;
+        $pasModal = $neraca['pasiva_modal'] ?? 0;
+        $totPas = $neraca['total_pasiva'] ?? 0;
+
+        $catatanAnalisText = $neraca['catatan_text'] ?: ($score6C['catatan'] ?? '');
 
         return [
             'format' => 'legacy_reference',
             'nasabah' => [
-                'tanggal_analisa' => date('Y-m-d'),
+                'tanggal_analisa' => $tglAnalisa,
+                'id_nasabah' => $masterInfo['id_nasabah'] ?? '',
                 'nama_debitur' => $namaDebitur,
-                'jenis_kelamin' => 'L',
-                'tempat_lahir' => $tempatLahir,
-                'tanggal_lahir' => $tglLahir,
+                'jenis_kelamin' => $jk,
+                'tempat_lahir' => $awal['tempat_lahir'] ?: ($masterInfo['tempat_lahir'] ?? ''),
+                'tanggal_lahir' => $awal['tanggal_lahir'] ?: ($masterInfo['tanggal_lahir'] ?? ''),
                 'nik' => $nik,
-                'nama_ibu_kandung' => $ibuKandung,
-                'status_perkawinan' => $namaPasangan ? 'menikah' : 'lajang',
-                'jumlah_tanggungan' => 1,
+                'npwp' => $masterInfo['npwp'] ?? '',
+                'nib' => '',
+                'nama_ibu_kandung' => $awal['ibu_kandung'] ?: ($masterInfo['ibu_kandung'] ?? ''),
+                'status_perkawinan' => $statusKawin,
+                'jumlah_tanggungan' => $awal['jumlah_tanggungan'],
                 'no_hp' => $noHp,
-                'alamat_ktp' => $alamatKtp,
-                'alamat_domisili' => $alamatKtp,
-                'kota_kabupaten' => 'WONOSOBO'
+                'alamat_ktp' => $awal['alamat_ktp'] ?: ($masterInfo['alamat'] ?? ''),
+                'alamat_domisili' => $awal['alamat_domisili'] ?: $awal['alamat_ktp'] ?: ($masterInfo['alamat'] ?? ''),
+                'dukuh' => $awal['dukuh'] ?? '',
+                'desa' => $awal['desa'] ?: ($masterInfo['kelurahan'] ?? ''),
+                'kecamatan' => $awal['kecamatan'] ?: ($masterInfo['kecamatan'] ?? ''),
+                'kota_kabupaten' => $awal['kota_kabupaten'] ?: ($masterInfo['kabupaten'] ?? 'WONOSOBO'),
+                'kode_pos' => $masterInfo['kode_pos'] ?? '',
             ],
             'pekerjaan' => [
-                'jenis_pekerjaan' => 'pedagang',
-                'nama_instansi_usaha' => $instansi ?: 'Usaha Mandiri',
-                'alamat_pekerjaan' => $alamatKtp,
-                'nama_pasangan' => $namaPasangan
+                'jenis_pekerjaan' => $pekerjaanText,
+                'nama_instansi_usaha' => $awal['nama_instansi'] ?: $namaUsaha,
+                'alamat_pekerjaan' => $awal['alamat_pekerjaan'] ?: $alamatUsaha,
+                'alamat_instansi' => $awal['alamat_instansi'] ?: $alamatUsaha,
+                'telepon_kantor' => $awal['telepon_kantor'] ?: ($analisis['telp_usaha'] ?? ''),
+                'departemen_bagian' => $awal['departemen_bagian'] ?: $bidangUsaha,
+                'jabatan' => $awal['jabatan'] ?: '',
+                'penghasilan_per_bulan' => $masterInfo['penghasilan_per_bulan'] ?? 0,
+                'nama_pasangan' => $namaPasangan,
+                'tempat_lahir_pasangan' => $awal['tempat_lahir_pasangan'] ?? '',
+                'tanggal_lahir_pasangan' => $awal['tanggal_lahir_pasangan'] ?? '',
+                'pekerjaan_pasangan' => $awal['pekerjaan_pasangan'] ?: ($analisis['pekerjaan_pasangan'] ?? ''),
+                'alamat_pekerjaan_pasangan' => $awal['alamat_pekerjaan_pasangan'] ?: ($analisis['alamat_pasangan'] ?? ''),
             ],
             'pinjaman' => [
-                'jenis_pinjaman' => 'KREDIT UMUM BULANAN',
-                'jenis_pengguna' => 'KREDIT KONSUMSI LAINNYA',
-                'tujuan_pinjaman' => $tujuan ?: 'Konsumtif',
+                'jenis_pinjaman' => $jenisPinjaman,
+                'jenis_pengguna' => $jenisPenggunaan,
+                'sektor_ekonomi' => $awal['sektor_ekonomi'] ?? '',
+                'tujuan_pinjaman' => $tujuan,
                 'plafon_pengajuan' => $plafon,
-                'jangka_waktu_bulan' => $jangkaWaktu ?: 24,
+                'jangka_waktu_bulan' => $jw ?: 12,
                 'suku_bunga_tahunan' => $sukuBunga ?: 15.0,
-                'sistem_angsuran' => 'ANUITAS',
-                'pinjaman_ke' => $pinjamanKe
+                'sistem_angsuran' => $sistemAngsuran,
+                'pinjaman_ke' => $awal['pinjaman_ke'] ?: 1,
+                'angsuran_total_estimasi' => $angsuranEst,
             ],
             'usaha' => [
-                'nama_usaha' => $instansi ?: 'JAJAN PASAR BU PON',
-                'jenis_usaha' => 'PERDAGANGAN',
-                'alamat_usaha' => $alamatKtp,
-                'bidang_usaha' => 'PERDAGANGAN',
-                'lama_usaha' => 'LEBIH DARI 5 TAHUN',
-                'omzet_per_bulan' => 262500000,
-                'pendapatan_bersih_usaha' => 17300000
+                'nama_usaha' => $namaUsaha,
+                'jenis_usaha' => $bidangUsaha,
+                'alamat_usaha' => $alamatUsaha,
+                'bidang_usaha' => $bidangUsaha,
+                'lama_usaha' => $lamaUsaha,
+                'status_kepemilikan_usaha' => $analisis['status_usaha'] ?? '',
+                'omzet_per_bulan' => $omzet,
+                'pendapatan_lain' => $pendapatanLain,
+                'harga_pokok_penjualan' => $hpp,
+                'biaya_tenaga_kerja' => $biayaTk,
+                'biaya_operasional' => $biayaOps,
+                'biaya_sewa' => $biayaSewa,
+                'biaya_transportasi' => 0,
+                'biaya_listrik_air' => 0,
+                'biaya_lainnya' => $biayaLain,
+                'pendapatan_bersih_usaha' => $labaBersihUsaha,
             ],
             'keuangan' => [
-                'aktiva_kas' => 5000000,
-                'aktiva_tabungan' => 30000000,
-                'aktiva_tanah' => 320450000,
-                'aktiva_kendaraan' => 170000000,
-                'total_aktiva' => 535450000,
-                'pasiva_modal' => 530450000,
-                'total_pasiva' => 535450000,
-                'pengeluaran_rumah_tangga' => 3000000,
-                'total_pengeluaran' => 3800000,
-                'pendapatan_bersih' => 13500000,
-                'repayment_capacity' => 10125000
+                'aktiva_kas' => $neraca['aktiva_kas'] ?? 0,
+                'aktiva_tabungan' => $neraca['aktiva_tabungan'] ?? 0,
+                'aktiva_tanah' => $aktTanah,
+                'aktiva_kendaraan' => $aktKend,
+                'aktiva_stok' => $neraca['aktiva_stok'] ?? 0,
+                'aktiva_lainnya' => $neraca['aktiva_lainnya'] ?? 0,
+                'total_aktiva' => $totAkt,
+                'pasiva_hutang_bank' => $pasBank,
+                'pasiva_hutang_bawon' => $pasBawon,
+                'pasiva_hutang_lain' => $pasLain,
+                'pasiva_modal' => $pasModal,
+                'total_pasiva' => $totPas,
+                // Sesudah kredit
+                'aktiva_kas_sesudah' => $neraca['aktiva_kas_sesudah'] ?? null,
+                'aktiva_tabungan_sesudah' => $neraca['aktiva_tabungan_sesudah'] ?? null,
+                'aktiva_tanah_sesudah' => $neraca['aktiva_tanah_sesudah'] ?? null,
+                'aktiva_kendaraan_sesudah' => $neraca['aktiva_kendaraan_sesudah'] ?? null,
+                'aktiva_stok_sesudah' => $neraca['aktiva_stok_sesudah'] ?? null,
+                'aktiva_lainnya_sesudah' => $neraca['aktiva_lainnya_sesudah'] ?? null,
+                'pasiva_hutang_bank_sesudah' => $neraca['pasiva_hutang_bank_sesudah'] ?? null,
+                'pasiva_hutang_lain_sesudah' => $neraca['pasiva_hutang_lain_sesudah'] ?? null,
+                'pasiva_pinjaman_bawon_sesudah' => $neraca['pasiva_pinjaman_bawon_sesudah'] ?? null,
+                'pasiva_modal_sesudah' => $neraca['pasiva_modal_sesudah'] ?? null,
+                'total_aktiva_sesudah' => $neraca['total_aktiva_sesudah'] ?? null,
+                'total_pasiva_sesudah' => $neraca['total_pasiva_sesudah'] ?? null,
+                // Cashflow pengeluaran
+                'pengeluaran_rumah_tangga' => $pengRumahTangga,
+                'pengeluaran_listrik_air' => $pengListrikAir,
+                'pengeluaran_angsuran_bank' => $pengAngsuranBank,
+                'pengeluaran_angsuran_bawon' => $pengAngsuranBawon,
+                'pengeluaran_sosial_lain' => $pengSosial,
+                'total_pengeluaran' => $totalPengeluaran,
+                'pendapatan_bersih' => $pendapatanBersih,
+                'repayment_capacity' => $repaymentCapacity,
             ],
             'agunan' => $agunanList,
             'analisis_6c' => [
-                'score_character' => 4,
-                'score_capacity' => 5,
-                'score_capital' => 5,
-                'score_collateral' => 5,
-                'score_condition' => 4,
-                'score_constraint' => 5,
-                'rekomendasi_6c' => 'LAYAK'
+                'score_character' => $score6C['character'],
+                'score_capacity' => $score6C['capacity'],
+                'score_capital' => $score6C['capital'],
+                'score_collateral' => $score6C['collateral'],
+                'score_condition' => $score6C['condition'],
+                'score_constraint' => $score6C['constraint'],
+                'total_score_excel' => $score6C['total_score'],
+                'kesimpulan_6c' => $catatanAnalisText ?: 'Memenuhi syarat kelayakan kredit.',
+                'rekomendasi_6c' => $score6C['rekomendasi'],
+                'catatan_character' => $analisis['indikasi_karakter'] ? ('Karakter ' . $analisis['indikasi_karakter'] . ', gaya hidup ' . ($analisis['gaya_hidup'] ?: '-')) : '',
+                'catatan_capacity' => '',
+                'catatan_capital' => '',
+                'catatan_collateral' => '',
+                'catatan_condition' => '',
+                'catatan_constraint' => '',
             ],
-            'cdd' => [
-                'jenis_cdd' => 'SEDERHANA',
-                'kewarganegaraan' => 'WNI',
-                'nama_ahli_waris' => $namaPasangan
-            ],
+            'cdd' => $cdd,
             'catatan_analis' => [
-                'hasil_survei' => 'Peninjauan objek dan usaha telah dilaksanakan.',
-                'rekomendasi_analis' => 'LAYAK'
+                'hasil_survei' => $catatanAnalisText ?: 'Peninjauan objek dan usaha telah dilaksanakan.',
+                'rekomendasi_analis' => $score6C['rekomendasi'],
+                'keterangan_tambahan' => $catatanAnalisText,
             ]
         ];
     }
 
-    /**
-     * Memvalidasi data yang telah di-parse
-     */
+    // =========================================================================
+    // EXTRACTORS UNTUK WORKBOOK STANDAR BANK WONOSOBO
+    // =========================================================================
+
+    private function extractMasterNasabah(array $raw): array
+    {
+        $res = [
+            'id_nasabah' => '', 'nama' => '', 'status_perkawinan' => null,
+            'jenis_kelamin' => null, 'tempat_lahir' => '', 'tanggal_lahir' => '',
+            'nik' => '', 'npwp' => '', 'ibu_kandung' => '', 'alamat' => '',
+            'kelurahan' => '', 'kecamatan' => '', 'kabupaten' => '',
+            'kode_pos' => '', 'no_hp' => '', 'pekerjaan' => '', 'penghasilan_per_bulan' => 0,
+        ];
+        if (empty($raw)) {
+            return $res;
+        }
+        foreach ($raw as $rNum => $cells) {
+            foreach ($cells as $cIdx => $val) {
+                $lbl = trim((string) $val);
+                if ($lbl === '') {
+                    continue;
+                }
+                $next = trim((string) ($cells[$cIdx + 1] ?? ''));
+                $next2 = trim((string) ($cells[$cIdx + 2] ?? ''));
+                $valAfter = ($next !== '' && $next !== ':') ? $next : $next2;
+
+                if (stripos($lbl, 'Nasabah ID') !== false && $valAfter !== '') {
+                    $res['id_nasabah'] = $valAfter;
+                } elseif (preg_match('/^Nama\s*:/i', $lbl) && $valAfter !== '') {
+                    $res['nama'] = $valAfter;
+                } elseif (preg_match('/^Status\s*:/i', $lbl) && $valAfter !== '') {
+                    $st = strtoupper($valAfter);
+                    if ($st === 'K' || stripos($st, 'KAWIN') !== false || stripos($st, 'MENIKAH') !== false) {
+                        $res['status_perkawinan'] = 'menikah';
+                    } elseif ($st === 'B' || stripos($st, 'BELUM') !== false || stripos($st, 'LAJANG') !== false) {
+                        $res['status_perkawinan'] = 'lajang';
+                    } elseif ($st === 'D' || stripos($st, 'DUDA') !== false) {
+                        $res['status_perkawinan'] = 'duda';
+                    } elseif ($st === 'J' || stripos($st, 'JANDA') !== false) {
+                        $res['status_perkawinan'] = 'janda';
+                    }
+                } elseif (preg_match('/^JK\s*:/i', $lbl) && $valAfter !== '') {
+                    $jk = strtoupper(substr($valAfter, 0, 1));
+                    if ($jk === 'L' || $jk === 'P') {
+                        $res['jenis_kelamin'] = $jk;
+                    }
+                } elseif (stripos($lbl, 'Tmp Lahir') !== false && $valAfter !== '') {
+                    $res['tempat_lahir'] = $valAfter;
+                } elseif (stripos($lbl, 'Tgl Lahir') !== false) {
+                    $dt = SimpleXlsxReader::parseDateValue($valAfter ?: ($cells[$cIdx + 2] ?? ''));
+                    if ($dt) {
+                        $res['tanggal_lahir'] = $dt;
+                    }
+                } elseif (stripos($lbl, 'No Identitas') !== false && $valAfter !== '') {
+                    $res['nik'] = preg_replace('/[^\d]/', '', $valAfter);
+                } elseif (stripos($lbl, 'NPWP') !== false && $valAfter !== '' && $valAfter !== '-') {
+                    $res['npwp'] = $valAfter;
+                } elseif (stripos($lbl, 'Ibu Kandung') !== false && $valAfter !== '') {
+                    $res['ibu_kandung'] = $valAfter;
+                } elseif (preg_match('/^Alamat\s*:/i', $lbl) && $valAfter !== '') {
+                    $res['alamat'] = $valAfter;
+                } elseif (stripos($lbl, 'Kelurahan') !== false && $valAfter !== '') {
+                    $res['kelurahan'] = $valAfter;
+                } elseif (stripos($lbl, 'Kecamatan') !== false && $valAfter !== '') {
+                    $res['kecamatan'] = $valAfter;
+                } elseif (stripos($lbl, 'Kabupaten') !== false && $valAfter !== '') {
+                    $res['kabupaten'] = $valAfter;
+                } elseif (stripos($lbl, 'Kode Pos') !== false && $valAfter !== '') {
+                    $res['kode_pos'] = $valAfter;
+                } elseif (stripos($lbl, 'Phone') !== false && $valAfter !== '' && $valAfter !== '/') {
+                    $res['no_hp'] = $valAfter;
+                } elseif (preg_match('/^Pekerjaan\s*:/i', $lbl) && $valAfter !== '') {
+                    $res['pekerjaan'] = $valAfter;
+                } elseif (stripos($lbl, 'Penghasilan / Bulan') !== false) {
+                    $res['penghasilan_per_bulan'] = SimpleXlsxReader::parseCurrencyValue($valAfter);
+                }
+            }
+        }
+        return $res;
+    }
+
+    private function extractDataAwalNasabah(array $raw): array
+    {
+        $out = [
+            'tanggal_analisa' => '', 'nama_debitur' => '', 'tempat_lahir' => '', 'tanggal_lahir' => '',
+            'pekerjaan' => '', 'alamat_pekerjaan' => '',
+            'nama_pasangan' => '', 'tempat_lahir_pasangan' => '', 'tanggal_lahir_pasangan' => '',
+            'pekerjaan_pasangan' => '', 'alamat_pekerjaan_pasangan' => '',
+            'alamat_ktp' => '', 'dukuh' => '', 'desa' => '', 'kecamatan' => '', 'kota_kabupaten' => '',
+            'no_hp' => '', 'nik' => '', 'jumlah_tanggungan' => 0,
+            'plafon' => 0.0, 'jangka_waktu' => 0, 'suku_bunga' => 0.0, 'angsuran_estimasi' => 0.0,
+            'alamat_domisili' => '', 'ibu_kandung' => '', 'nama_instansi' => '', 'alamat_instansi' => '',
+            'telepon_kantor' => '', 'departemen_bagian' => '', 'jabatan' => '', 'lama_usaha' => '',
+            'tujuan_pinjaman' => '', 'pinjaman_ke' => 1, 'jenis_pinjaman' => '', 'jenis_penggunaan' => '',
+            'sektor_ekonomi' => '',
+        ];
+        if (empty($raw)) {
+            return $out;
+        }
+
+        $inSpouse = false;
+        foreach ($raw as $rNum => $cells) {
+            $lbl = strtoupper(trim((string) ($cells[1] ?? '')));
+            $val = trim((string) ($cells[2] ?? ''));
+            if ($lbl === '') {
+                continue;
+            }
+
+            if (strpos($lbl, 'TANGGAL ANALISA') !== false) {
+                $out['tanggal_analisa'] = SimpleXlsxReader::parseDateValue($val) ?: '';
+            } elseif (strpos($lbl, 'NAMA DEBITUR') !== false) {
+                $inSpouse = false;
+                $out['nama_debitur'] = $val;
+            } elseif (strpos($lbl, 'SUAMI/ISTRI') !== false) {
+                $inSpouse = true;
+                $out['nama_pasangan'] = $val;
+            } elseif ($lbl === 'TTL') {
+                $tempat = '';
+                $tgl = '';
+                if ($val !== '' && strpos($val, ',') !== false) {
+                    $parts = explode(',', $val, 2);
+                    $tempat = trim($parts[0]);
+                    $tgl = SimpleXlsxReader::parseDateValue(trim($parts[1])) ?: '';
+                }
+                if ($tgl === '' && !empty($cells[3])) {
+                    $tgl = SimpleXlsxReader::parseDateValue($cells[3]) ?: '';
+                }
+                if ($tgl === '' && !empty($cells[8])) {
+                    $tgl = SimpleXlsxReader::parseDateValue($cells[8]) ?: '';
+                }
+                if ($inSpouse) {
+                    $out['tempat_lahir_pasangan'] = $tempat;
+                    $out['tanggal_lahir_pasangan'] = $tgl;
+                } else {
+                    $out['tempat_lahir'] = $tempat ?: 'WONOSOBO';
+                    $out['tanggal_lahir'] = $tgl;
+                }
+            } elseif ($lbl === 'PEKERJAAN') {
+                if ($inSpouse) {
+                    $out['pekerjaan_pasangan'] = $val;
+                } else {
+                    $out['pekerjaan'] = $val;
+                }
+            } elseif (strpos($lbl, 'ALAMAT PEKERJAAN') !== false) {
+                if ($inSpouse) {
+                    $out['alamat_pekerjaan_pasangan'] = $val;
+                } else {
+                    $out['alamat_pekerjaan'] = $val;
+                }
+            } elseif (strpos($lbl, 'ALAMAT SESUAI KTP') !== false) {
+                $inSpouse = false;
+                $out['alamat_ktp'] = $val;
+            } elseif ($lbl === 'DUKUH') {
+                $out['dukuh'] = $val;
+            } elseif ($lbl === 'DESA') {
+                $out['desa'] = $val;
+            } elseif ($lbl === 'KECAMATAN') {
+                $out['kecamatan'] = $val;
+            } elseif (strpos($lbl, 'KOTA/KABUPATEN') !== false || $lbl === 'KABUPATEN') {
+                $out['kota_kabupaten'] = $val;
+            } elseif (strpos($lbl, 'NO HP') !== false) {
+                $out['no_hp'] = $val;
+            } elseif (strpos($lbl, 'NO KTP') !== false) {
+                $out['nik'] = preg_replace('/[^\d]/', '', $val);
+            } elseif (strpos($lbl, 'JML TANGGUNGAN') !== false) {
+                $out['jumlah_tanggungan'] = (int) preg_replace('/[^\d]/', '', $val);
+            } elseif ($lbl === 'PLAFON') {
+                $out['plafon'] = SimpleXlsxReader::parseCurrencyValue($val);
+            } elseif (strpos($lbl, 'JANGKA WAKTU') !== false) {
+                $out['jangka_waktu'] = (int) preg_replace('/[^\d]/', '', $val);
+            } elseif ($lbl === 'BUNGA') {
+                $b = SimpleXlsxReader::parseCurrencyValue($val);
+                if ($b > 0 && $b <= 1) {
+                    $b = $b * 100;
+                }
+                $out['suku_bunga'] = $b;
+                if (!empty($cells[4])) {
+                    $out['angsuran_estimasi'] = SimpleXlsxReader::parseCurrencyValue($cells[4]);
+                }
+            } elseif (strpos($lbl, 'ALAMAT') !== false && strpos($lbl, 'RUMAH') !== false) {
+                $out['alamat_domisili'] = $val;
+            } elseif (strpos($lbl, 'IBU KANDUNG') !== false) {
+                $out['ibu_kandung'] = $val;
+            } elseif (strpos($lbl, 'NAMA INSTANSI') !== false) {
+                $out['nama_instansi'] = $val;
+            } elseif (strpos($lbl, 'ALAMAT INSTANSI') !== false) {
+                $out['alamat_instansi'] = $val;
+            } elseif (strpos($lbl, 'TELP KANTOR') !== false) {
+                $out['telepon_kantor'] = $val;
+            } elseif (strpos($lbl, 'DEPARTEMEN') !== false) {
+                $out['departemen_bagian'] = $val;
+            } elseif ($lbl === 'JABATAN') {
+                $out['jabatan'] = $val;
+            } elseif (strpos($lbl, 'LAMA USAHA') !== false) {
+                $out['lama_usaha'] = $val;
+            } elseif (strpos($lbl, 'TUJUAN PINJAMAN') !== false) {
+                $out['tujuan_pinjaman'] = $val;
+            } elseif (strpos($lbl, 'PINJAMAN KE') !== false) {
+                $out['pinjaman_ke'] = (int) preg_replace('/[^\d]/', '', $val) ?: 1;
+            } elseif (strpos($lbl, 'JENIS PINJAMAN') !== false) {
+                $out['jenis_pinjaman'] = $val;
+            } elseif (strpos($lbl, 'JENIS PENGGUNAAN') !== false) {
+                $out['jenis_penggunaan'] = $val;
+            } elseif (strpos($lbl, 'SEKTOR EKONOMI') !== false) {
+                $out['sektor_ekonomi'] = $val;
+            }
+        }
+        return $out;
+    }
+
+    private function extractAnalisisSheet(array $raw): array
+    {
+        $out = [
+            'nama_debitur' => '', 'pekerjaan' => '', 'no_hp' => '', 'alamat_sekarang' => '',
+            'plafon' => 0.0, 'jangka_waktu' => 0, 'tujuan_pinjaman' => '', 'suku_bunga' => 0.0,
+            'gaya_hidup' => '', 'indikasi_karakter' => '',
+            'nama_pasangan' => '', 'pekerjaan_pasangan' => '', 'alamat_pasangan' => '',
+            'nama_usaha' => '', 'bidang_usaha' => '', 'alamat_usaha' => '',
+            'telp_usaha' => '', 'lama_usaha' => '', 'status_usaha' => '',
+            'omzet_per_bulan' => 0.0, 'hpp' => 0.0, 'biaya_tenaga_kerja' => 0.0,
+            'biaya_operasional' => 0.0, 'biaya_lainnya' => 0.0, 'pendapatan_bersih_usaha' => 0.0,
+            'pendapatan_lain' => 0.0, 'pendapatan_pasangan' => 0.0,
+            'pengeluaran_rumah_tangga' => 0.0, 'pengeluaran_listrik_air' => 0.0,
+            'pengeluaran_angsuran_bank' => 0.0, 'pengeluaran_angsuran_bawon' => 0.0,
+            'pengeluaran_sosial_lain' => 0.0, 'total_pengeluaran' => 0.0,
+            'pendapatan_bersih' => 0.0, 'repayment_capacity' => 0.0, 'angsuran_estimasi' => 0.0,
+        ];
+        if (empty($raw)) {
+            return $out;
+        }
+
+        foreach ($raw as $rNum => $cells) {
+            // Left column pair: label in col 2, ':' in col 3, value in col 4
+            $lblL = strtolower(trim((string) ($cells[2] ?? '')));
+            $valL = trim((string) ($cells[4] ?? ''));
+            // Right column pair: label in col 6, ':' in col 7, value in col 8
+            $lblR = strtolower(trim((string) ($cells[6] ?? '')));
+            $valR = trim((string) ($cells[8] ?? ''));
+
+            if ($lblL !== '') {
+                if (strpos($lblL, 'nama debitur') !== false) {
+                    $out['nama_debitur'] = $valL;
+                } elseif ($lblL === 'pekerjaan') {
+                    $out['pekerjaan'] = $valL;
+                } elseif ($lblL === 'no hp') {
+                    $out['no_hp'] = $valL;
+                } elseif (strpos($lblL, 'alamat sekarang') !== false) {
+                    $out['alamat_sekarang'] = $valL;
+                } elseif (strpos($lblL, 'gaya hidup') !== false) {
+                    $out['gaya_hidup'] = $valL;
+                } elseif (strpos($lblL, 'indikasi karakter') !== false) {
+                    $out['indikasi_karakter'] = $valL;
+                } elseif (strpos($lblL, 'nama perusahaan') !== false) {
+                    $out['nama_usaha'] = $valL;
+                } elseif (strpos($lblL, 'bidang usaha') !== false) {
+                    $out['bidang_usaha'] = $valL;
+                } elseif (strpos($lblL, 'alamat usaha') !== false) {
+                    $out['alamat_usaha'] = $valL;
+                } elseif (strpos($lblL, 'omset penjualan') !== false) {
+                    $out['omzet_per_bulan'] = SimpleXlsxReader::parseCurrencyValue($valL);
+                } elseif (strpos($lblL, 'hpp') !== false) {
+                    $out['hpp'] = SimpleXlsxReader::parseCurrencyValue($valL);
+                } elseif (strpos($lblL, 'biaya tenaga kerja') !== false) {
+                    $out['biaya_tenaga_kerja'] = SimpleXlsxReader::parseCurrencyValue($valL);
+                } elseif (strpos($lblL, 'biaya operasional') !== false) {
+                    $out['biaya_operasional'] = SimpleXlsxReader::parseCurrencyValue($valL);
+                } elseif (strpos($lblL, 'biaya lain') !== false) {
+                    $out['biaya_lainnya'] = SimpleXlsxReader::parseCurrencyValue($valL);
+                } elseif (strpos($lblL, 'pendapatan bersih usaha') !== false) {
+                    $out['pendapatan_bersih_usaha'] = SimpleXlsxReader::parseCurrencyValue($valL);
+                } elseif (strpos($lblL, 'pendapatan lain') !== false) {
+                    $out['pendapatan_lain'] = SimpleXlsxReader::parseCurrencyValue($valL);
+                } elseif (strpos($lblL, 'pendapatan pasangan') !== false) {
+                    $out['pendapatan_pasangan'] = SimpleXlsxReader::parseCurrencyValue($valL);
+                } elseif (strpos($lblL, 'total pengeluaran') !== false) {
+                    $out['total_pengeluaran'] = SimpleXlsxReader::parseCurrencyValue($valL);
+                } elseif (strpos($lblL, 'pendapatan bersih') !== false && strpos($lblL, 'usaha') === false) {
+                    $out['pendapatan_bersih'] = SimpleXlsxReader::parseCurrencyValue($valL);
+                } elseif (strpos($lblL, 'repayment capacity') !== false) {
+                    $out['repayment_capacity'] = SimpleXlsxReader::parseCurrencyValue($valL);
+                }
+            }
+
+            if ($lblR !== '') {
+                if ($lblR === 'plafon') {
+                    $out['plafon'] = SimpleXlsxReader::parseCurrencyValue($valR);
+                } elseif ($lblR === 'jangka waktu') {
+                    $out['jangka_waktu'] = (int) preg_replace('/[^\d]/', '', $valR);
+                } elseif (strpos($lblR, 'tujuan penggunaan') !== false) {
+                    $out['tujuan_pinjaman'] = $valR;
+                } elseif ($lblR === 'bunga') {
+                    $b = SimpleXlsxReader::parseCurrencyValue($valR);
+                    if ($b > 0 && $b <= 1) {
+                        $b *= 100;
+                    }
+                    $out['suku_bunga'] = $b;
+                } elseif (strpos($lblR, 'nama istri/suami') !== false) {
+                    $out['nama_pasangan'] = $valR;
+                } elseif (strpos($lblR, 'pekerjaan istri/suami') !== false) {
+                    $out['pekerjaan_pasangan'] = $valR;
+                } elseif (strpos($lblR, 'alamat tempat kerja') !== false) {
+                    $out['alamat_pasangan'] = $valR;
+                } elseif (strpos($lblR, 'telp/fax') !== false) {
+                    $out['telp_usaha'] = $valR;
+                } elseif (strpos($lblR, 'lama usaha') !== false) {
+                    $out['lama_usaha'] = $valR;
+                } elseif (strpos($lblR, 'status usaha') !== false) {
+                    $out['status_usaha'] = $valR;
+                } elseif (strpos($lblR, 'rumah tangga') !== false) {
+                    $out['pengeluaran_rumah_tangga'] = SimpleXlsxReader::parseCurrencyValue($valR);
+                } elseif (strpos($lblR, 'listrik') !== false) {
+                    $out['pengeluaran_listrik_air'] = SimpleXlsxReader::parseCurrencyValue($valR);
+                } elseif (strpos($lblR, 'angsuran bank wonosobo') !== false) {
+                    $out['pengeluaran_angsuran_bawon'] = SimpleXlsxReader::parseCurrencyValue($valR);
+                } elseif (strpos($lblR, 'angsuran') !== false) {
+                    $out['pengeluaran_angsuran_bank'] += SimpleXlsxReader::parseCurrencyValue($valR);
+                } elseif (strpos($lblR, 'sosial') !== false) {
+                    $out['pengeluaran_sosial_lain'] = SimpleXlsxReader::parseCurrencyValue($valR);
+                } elseif (strpos($lblR, 'total pengeluaran') !== false) {
+                    $out['total_pengeluaran'] = SimpleXlsxReader::parseCurrencyValue($valR);
+                }
+            }
+        }
+        return $out;
+    }
+
+    private function extractNeracaSheet(array $raw): array
+    {
+        $out = [
+            'aktiva_kas' => 0.0, 'aktiva_tabungan' => 0.0, 'aktiva_tanah' => 0.0,
+            'aktiva_kendaraan' => 0.0, 'aktiva_stok' => 0.0, 'aktiva_lainnya' => 0.0,
+            'total_aktiva' => 0.0, 'pasiva_hutang_bank' => 0.0, 'pasiva_hutang_bawon' => 0.0,
+            'pasiva_hutang_lain' => 0.0, 'pasiva_modal' => 0.0, 'total_pasiva' => 0.0,
+            'aktiva_kas_sesudah' => null, 'aktiva_tabungan_sesudah' => null,
+            'aktiva_tanah_sesudah' => null, 'aktiva_kendaraan_sesudah' => null,
+            'aktiva_stok_sesudah' => null, 'aktiva_lainnya_sesudah' => null,
+            'pasiva_hutang_bank_sesudah' => null, 'pasiva_hutang_lain_sesudah' => null,
+            'pasiva_pinjaman_bawon_sesudah' => null, 'pasiva_modal_sesudah' => null,
+            'total_aktiva_sesudah' => null, 'total_pasiva_sesudah' => null,
+            'omzet_per_bulan' => 0.0, 'hpp' => 0.0, 'biaya_tenaga_kerja' => 0.0,
+            'biaya_operasional' => 0.0, 'biaya_sewa' => 0.0, 'biaya_lainnya' => 0.0,
+            'keuntungan_bersih' => 0.0, 'pengeluaran_rumah_tangga' => 0.0,
+            'pengeluaran_listrik_air' => 0.0, 'pengeluaran_angsuran_bank' => 0.0,
+            'pengeluaran_angsuran_bawon' => 0.0, 'pengeluaran_sosial_lain' => 0.0,
+            'total_pengeluaran' => 0.0, 'repayment_capacity' => 0.0, 'catatan_text' => '',
+        ];
+        if (empty($raw)) {
+            return $out;
+        }
+
+        $phase = 'sebelum';
+        $aktSection = '';
+        $inCatatan = false;
+        $catatanLines = [];
+
+        foreach ($raw as $rNum => $cells) {
+            $col1 = strtoupper(trim((string) ($cells[1] ?? '')));
+            if (strpos($col1, 'SESUDAH KREDIT') !== false) {
+                $phase = 'sesudah';
+                $aktSection = '';
+                if ($out['aktiva_tanah_sesudah'] === null) {
+                    $out['aktiva_tanah_sesudah'] = 0.0;
+                    $out['aktiva_kendaraan_sesudah'] = 0.0;
+                    $out['aktiva_kas_sesudah'] = 0.0;
+                    $out['aktiva_tabungan_sesudah'] = 0.0;
+                    $out['aktiva_stok_sesudah'] = 0.0;
+                    $out['aktiva_lainnya_sesudah'] = 0.0;
+                    $out['pasiva_hutang_bank_sesudah'] = 0.0;
+                    $out['pasiva_hutang_lain_sesudah'] = 0.0;
+                    $out['pasiva_pinjaman_bawon_sesudah'] = 0.0;
+                    $out['pasiva_modal_sesudah'] = 0.0;
+                }
+                continue;
+            }
+
+            // Left side (Aktiva col 1-3, Pasiva col 5-6)
+            $lblAkt = $col1;
+            $valAkt = SimpleXlsxReader::parseCurrencyValue($cells[3] ?? 0);
+            $lblPas = strtoupper(trim((string) ($cells[5] ?? '')));
+            $valPas = SimpleXlsxReader::parseCurrencyValue($cells[6] ?? 0);
+
+            if ($lblAkt === 'KAS') {
+                $aktSection = '';
+                if ($phase === 'sebelum') $out['aktiva_kas'] = $valAkt;
+                else $out['aktiva_kas_sesudah'] = $valAkt;
+            } elseif ($lblAkt === 'TABUNGAN') {
+                $aktSection = '';
+                if ($phase === 'sebelum') $out['aktiva_tabungan'] = $valAkt;
+                else $out['aktiva_tabungan_sesudah'] = $valAkt;
+            } elseif (strpos($lblAkt, 'TANAH & BANGUNAN') !== false || strpos($lblAkt, 'TANAH DAN BANGUNAN') !== false) {
+                $aktSection = 'tanah';
+            } elseif ($lblAkt === 'KENDARAAN') {
+                $aktSection = 'kendaraan';
+            } elseif (strpos($lblAkt, 'STOK BARANG') !== false) {
+                $aktSection = '';
+                if ($phase === 'sebelum') $out['aktiva_stok'] = $valAkt;
+                else $out['aktiva_stok_sesudah'] = $valAkt;
+            } elseif ($lblAkt === 'JUMLAH') {
+                $aktSection = '';
+                $totA = SimpleXlsxReader::parseCurrencyValue($cells[2] ?? ($cells[3] ?? 0));
+                if ($phase === 'sebelum') {
+                    $out['total_aktiva'] = $totA;
+                    $out['total_pasiva'] = $valPas ?: $totA;
+                } else {
+                    $out['total_aktiva_sesudah'] = $totA;
+                    $out['total_pasiva_sesudah'] = $valPas ?: $totA;
+                }
+            } elseif ($lblAkt !== '' && !in_array($lblAkt, ['SEBELUM KREDIT', 'NERACA', 'AKTIVA'], true) && $valAkt > 0) {
+                if ($aktSection === 'tanah') {
+                    if ($phase === 'sebelum') $out['aktiva_tanah'] += $valAkt;
+                    else $out['aktiva_tanah_sesudah'] += $valAkt;
+                } elseif ($aktSection === 'kendaraan') {
+                    if ($phase === 'sebelum') $out['aktiva_kendaraan'] += $valAkt;
+                    else $out['aktiva_kendaraan_sesudah'] += $valAkt;
+                }
+            }
+
+            if (strpos($lblPas, 'PAJAK') !== false) {
+                if ($phase === 'sebelum') $out['pasiva_hutang_lain'] = $valPas;
+                else $out['pasiva_hutang_lain_sesudah'] = $valPas;
+            } elseif (strpos($lblPas, 'PINJAMAN BANK LAIN') !== false) {
+                if ($phase === 'sebelum') $out['pasiva_hutang_bank'] = $valPas;
+                else $out['pasiva_hutang_bank_sesudah'] = $valPas;
+            } elseif (strpos($lblPas, 'PINJAMAN BANK WONOSOBO') !== false) {
+                if ($phase === 'sebelum') $out['pasiva_hutang_bawon'] = $valPas;
+                else $out['pasiva_pinjaman_bawon_sesudah'] = $valPas;
+            } elseif ($lblPas === 'MODAL') {
+                if ($phase === 'sebelum') $out['pasiva_modal'] = $valPas;
+                else $out['pasiva_modal_sesudah'] = $valPas;
+            }
+
+            // Right side (Analisa Usaha col 9/10 -> AA=27 or P=16)
+            $col9 = strtoupper(trim((string) ($cells[9] ?? '')));
+            $col10 = strtoupper(trim((string) ($cells[10] ?? '')));
+            if (strpos($col9, 'CATATAN') !== false) {
+                $inCatatan = true;
+                continue;
+            }
+            if ($inCatatan && !empty($cells[9])) {
+                $line = trim((string) $cells[9]);
+                if ($line !== '') {
+                    $catatanLines[] = $line;
+                }
+            }
+
+            $aaVal = SimpleXlsxReader::parseCurrencyValue($cells[27] ?? 0);
+            $pVal = SimpleXlsxReader::parseCurrencyValue($cells[16] ?? 0);
+
+            if (strpos($col10, 'OMSET') !== false && $aaVal > 0) {
+                $out['omzet_per_bulan'] = $aaVal;
+            } elseif (strpos($col10, 'HPP') !== false && $aaVal > 0) {
+                $out['hpp'] = $aaVal;
+            } elseif (strpos($col10, 'BIAYA TENAGA KERJA') !== false && $aaVal > 0) {
+                $out['biaya_tenaga_kerja'] = $aaVal;
+            } elseif (strpos($col10, 'BIAYA OPERASIONAL') !== false && $aaVal > 0) {
+                $out['biaya_operasional'] = $aaVal;
+            } elseif (strpos($col10, 'BIAYA SEWA') !== false && $aaVal > 0) {
+                $out['biaya_sewa'] = $aaVal;
+            } elseif (strpos($col10, 'BIAYA LAIN') !== false && $aaVal > 0) {
+                $out['biaya_lainnya'] = $aaVal;
+            } elseif (strpos($col10, 'KEUNTUNGAN BERSIH') !== false && $aaVal > 0) {
+                $out['keuntungan_bersih'] = $aaVal;
+            } elseif (strpos($col9, 'REPAYMENT CAPACITY') !== false && $aaVal > 0) {
+                $out['repayment_capacity'] = $aaVal;
+            } elseif ($phase === 'sebelum') {
+                if (strpos($col10, 'RUMAH TANGGA') !== false) $out['pengeluaran_rumah_tangga'] = $pVal;
+                elseif (strpos($col10, 'LISTRIK') !== false) $out['pengeluaran_listrik_air'] = $pVal;
+                elseif (strpos($col10, 'ANGSURAN BANK WONOSOBO') !== false) $out['pengeluaran_angsuran_bawon'] = $pVal;
+                elseif (strpos($col10, 'ANGSURAN') !== false) $out['pengeluaran_angsuran_bank'] += $pVal;
+                elseif (strpos($col10, 'SOSIAL') !== false) $out['pengeluaran_sosial_lain'] = $pVal;
+                elseif ($col10 === 'TOTAL') $out['total_pengeluaran'] = $pVal;
+            }
+        }
+
+        if (!empty($catatanLines)) {
+            $out['catatan_text'] = implode("\n", $catatanLines);
+        }
+
+        return $out;
+    }
+
+    private function extractTanahBangunan(array $raw, string $defaultNama, string $defaultAlamat): array
+    {
+        if (empty($raw)) {
+            return [];
+        }
+        $blocks = [
+            ['lbl1' => 2, 'val1' => 4, 'lbl2' => 6, 'val2' => 8],   // Kiri: B..H
+            ['lbl1' => 11, 'val1' => 13, 'lbl2' => 15, 'val2' => 17] // Kanan: K..Q
+        ];
+        $items = [];
+
+        foreach ($blocks as $b) {
+            $d = [
+                'alamat_agunan' => '', 'kelurahan' => '', 'kecamatan' => '', 'kabupaten' => '',
+                'jenis_surat_raw' => '', 'atas_nama' => '', 'kategori_raw' => '',
+                'luas_tanah_sppt' => 0.0, 'harga_tanah_sppt' => 0.0, 'nilai_wajar_sppt' => 0.0,
+                'nilai_taksasi_sppt' => 0.0, 'nilai_likuidasi_sppt' => 0.0,
+                'luas_tanah_pasar' => 0.0, 'harga_tanah_pasar' => 0.0,
+                'luas_bangunan_1' => 0.0, 'luas_bangunan_2' => 0.0, 'harga_bangunan_m2' => 0.0,
+                'nilai_pasar' => 0.0, 'nilai_taksasi' => 0.0, 'nilai_likuidasi' => 0.0,
+                'persen_taksasi' => 70.0,
+            ];
+
+            foreach ($raw as $rNum => $cells) {
+                $l1 = strtolower(trim((string) ($cells[$b['lbl1']] ?? '')));
+                $v1 = trim((string) ($cells[$b['val1']] ?? ''));
+                $l2 = strtolower(trim((string) ($cells[$b['lbl2']] ?? '')));
+                $v2 = trim((string) ($cells[$b['val2']] ?? ''));
+
+                if ($l1 === 'alamat agunan' && $v1 !== '') $d['alamat_agunan'] = $v1;
+                elseif ($l1 === 'kelurahan' && $v1 !== '') $d['kelurahan'] = $v1;
+                elseif ($l1 === 'kecamatan' && $v1 !== '') $d['kecamatan'] = $v1;
+                elseif ($l1 === 'kabupaten' && $v1 !== '') $d['kabupaten'] = $v1;
+                elseif (strpos($l1, 'jenis surat') !== false && $v1 !== '') $d['jenis_surat_raw'] = $v1;
+                elseif ($l1 === 'atas nama' && $v1 !== '') $d['atas_nama'] = $v1;
+                elseif (strpos($l1, 'luas tanah') !== false) $d['luas_tanah_sppt'] = SimpleXlsxReader::parseCurrencyValue($v1);
+                elseif (strpos($l1, 'harga tanah') !== false) $d['harga_tanah_sppt'] = SimpleXlsxReader::parseCurrencyValue($v1);
+                elseif (strpos($l1, 'luas bangunan') !== false) $d['luas_bangunan_1'] = $d['luas_bangunan_1'] ?: SimpleXlsxReader::parseCurrencyValue($v1);
+                elseif ($l1 === 'total nilai wajar') $d['nilai_wajar_sppt'] = SimpleXlsxReader::parseCurrencyValue($v1);
+                elseif (strpos($l1, 'nilai taksasi') !== false) $d['nilai_taksasi_sppt'] = SimpleXlsxReader::parseCurrencyValue($v1);
+                elseif (strpos($l1, 'nilai likuidasi') !== false) $d['nilai_likuidasi_sppt'] = SimpleXlsxReader::parseCurrencyValue($v1);
+
+                if (strpos($l2, 'penggunaan saat ini') !== false && $v2 !== '') $d['kategori_raw'] = $v2;
+                elseif (strpos($l2, 'luas tanah') !== false) $d['luas_tanah_pasar'] = SimpleXlsxReader::parseCurrencyValue($v2);
+                elseif (strpos($l2, 'harga tanah') !== false) $d['harga_tanah_pasar'] = SimpleXlsxReader::parseCurrencyValue($v2);
+                elseif (strpos($l2, 'luas bangunan 1') !== false) $d['luas_bangunan_1'] = SimpleXlsxReader::parseCurrencyValue($v2);
+                elseif (strpos($l2, 'luas bangunan 2') !== false) $d['luas_bangunan_2'] = SimpleXlsxReader::parseCurrencyValue($v2);
+                elseif (strpos($l2, 'harga bangunan') !== false) $d['harga_bangunan_m2'] = SimpleXlsxReader::parseCurrencyValue($v2);
+                elseif ($l2 === 'total nilai wajar') $d['nilai_pasar'] = SimpleXlsxReader::parseCurrencyValue($v2);
+                elseif (strpos($l2, 'nilai taksasi') !== false) {
+                    $d['nilai_taksasi'] = SimpleXlsxReader::parseCurrencyValue($v2);
+                    if (preg_match('/(\d+)\s*%/', $l2, $pm)) {
+                        $d['persen_taksasi'] = (float) $pm[1];
+                    }
+                } elseif (strpos($l2, 'nilai likuidasi') !== false) {
+                    $d['nilai_likuidasi'] = SimpleXlsxReader::parseCurrencyValue($v2);
+                }
+            }
+
+            // Skip blok kosong/template
+            $hasNomor = ($d['jenis_surat_raw'] !== '' && strtoupper($d['jenis_surat_raw']) !== 'SHM/NO.');
+            if ($d['nilai_taksasi'] <= 0 && $d['nilai_pasar'] <= 0 && !$hasNomor) {
+                continue;
+            }
+
+            $jenisSurat = 'SHM';
+            $rawSuratUpper = strtoupper($d['jenis_surat_raw']);
+            if (strpos($rawSuratUpper, 'SHGB') !== false || strpos($rawSuratUpper, 'HGB') !== false) $jenisSurat = 'SHGB';
+            elseif (strpos($rawSuratUpper, 'AJB') !== false) $jenisSurat = 'AJB';
+            elseif (strpos($rawSuratUpper, 'LETTER') !== false || strpos($rawSuratUpper, 'PETOK') !== false) $jenisSurat = 'Letter C';
+            elseif (strpos($rawSuratUpper, 'COVERNOTE') !== false) $jenisSurat = 'Covernote';
+
+            $katAgunan = 'rumah_tinggal';
+            $katU = strtoupper($d['kategori_raw']);
+            if (strpos($katU, 'SAWAH') !== false || strpos($katU, 'TEGAL') !== false || strpos($katU, 'KEBUN') !== false) {
+                $katAgunan = 'sawah_tegal';
+            } elseif (strpos($katU, 'RUKO') !== false || strpos($katU, 'TOKO') !== false) {
+                $katAgunan = 'ruko';
+            } elseif (strpos($katU, 'KOSONG') !== false || strpos($katU, 'PEKARANGAN') !== false && $d['luas_bangunan_1'] <= 0) {
+                $katAgunan = 'tanah_kosong';
+            }
+
+            $alamatObj = $d['alamat_agunan'];
+            if ($alamatObj === '') {
+                $parts = array_filter([$d['kelurahan'], $d['kecamatan'], $d['kabupaten']]);
+                $alamatObj = !empty($parts) ? implode(' ', $parts) : $defaultAlamat;
+            }
+
+            $luasTanah = $d['luas_tanah_pasar'] ?: $d['luas_tanah_sppt'];
+            $nilaiPasar = $d['nilai_pasar'] ?: $d['nilai_wajar_sppt'] ?: $d['nilai_taksasi'];
+            $nilaiTaksasi = $d['nilai_taksasi'] ?: $d['nilai_taksasi_sppt'];
+            $nilaiLik = $d['nilai_likuidasi'] ?: ($nilaiTaksasi * 0.70);
+
+            $items[] = [
+                'jenis_agunan' => 'tanah_bangunan',
+                'nama_pemilik' => $d['atas_nama'] ?: $defaultNama,
+                'hubungan_debitur' => 'SENDIRI',
+                'alamat_agunan' => $alamatObj,
+                'nomor_dokumen' => $d['jenis_surat_raw'] ?: $jenisSurat,
+                'jenis_surat' => $jenisSurat,
+                'kategori_agunan' => $katAgunan,
+                'luas_tanah' => $luasTanah,
+                'luas_tanah_sppt' => $d['luas_tanah_sppt'],
+                'harga_tanah_sppt' => $d['harga_tanah_sppt'],
+                'nilai_wajar_sppt' => $d['nilai_wajar_sppt'],
+                'nilai_taksasi_sppt' => $d['nilai_taksasi_sppt'],
+                'nilai_likuidasi_sppt' => $d['nilai_likuidasi_sppt'],
+                'harga_tanah_m2' => $d['harga_tanah_pasar'],
+                'harga_tanah_pasar' => $d['harga_tanah_pasar'],
+                'luas_bangunan' => $d['luas_bangunan_1'],
+                'luas_bangunan_2' => $d['luas_bangunan_2'],
+                'harga_bangunan_m2' => $d['harga_bangunan_m2'],
+                'nilai_pasar' => $nilaiPasar,
+                'persen_taksasi' => $d['persen_taksasi'],
+                'nilai_taksasi' => $nilaiTaksasi,
+                'nilai_likuidasi' => $nilaiLik,
+                'keterangan_agunan' => 'Agunan tanah & bangunan.'
+            ];
+        }
+
+        return $items;
+    }
+
+    private function extractKendaraan(array $raw, string $defaultNama, string $defaultAlamat): array
+    {
+        if (empty($raw)) {
+            return [];
+        }
+        $blocks = [
+            ['lbl1' => 2, 'val1' => 4, 'lbl2' => 6, 'val2' => 8],   // Kiri: B..H
+            ['lbl1' => 11, 'val1' => 13, 'lbl2' => 15, 'val2' => 17] // Kanan: K..Q
+        ];
+        $items = [];
+
+        foreach ($blocks as $b) {
+            $d = [
+                'nama_pemilik_bpkb' => '', 'nama_pemilik_skrg' => '',
+                'jenis' => '', 'merk_type' => '', 'tahun_warna' => '',
+                'nopol' => '', 'atas_nama' => '', 'no_bpkb' => '',
+                'no_rangka' => '', 'no_mesin' => '', 'stnk' => '',
+                'nilai_pasar' => 0.0, 'nilai_taksasi' => 0.0,
+            ];
+
+            foreach ($raw as $rNum => $cells) {
+                $l1 = strtolower(trim((string) ($cells[$b['lbl1']] ?? '')));
+                $v1 = trim((string) ($cells[$b['val1']] ?? ''));
+                $l2 = strtolower(trim((string) ($cells[$b['lbl2']] ?? '')));
+                $v2 = trim((string) ($cells[$b['val2']] ?? ''));
+
+                if (strpos($l1, 'nama pemilik bpkb') !== false && $v1 !== '') $d['nama_pemilik_bpkb'] = $v1;
+                elseif ($l1 === 'jenis' && $v1 !== '') $d['jenis'] = $v1;
+                elseif (strpos($l1, 'merk/type') !== false && $v1 !== '') $d['merk_type'] = $v1;
+                elseif (strpos($l1, 'tahun/warna') !== false && $v1 !== '') $d['tahun_warna'] = $v1;
+                elseif (strpos($l1, 'no polisi') !== false && $v1 !== '') $d['nopol'] = $v1;
+                elseif ($l1 === 'atas nama' && $v1 !== '' && $v1 !== '0') $d['atas_nama'] = $v1;
+                elseif (strpos($l1, 'nilai harga wajar') !== false) $d['nilai_pasar'] = SimpleXlsxReader::parseCurrencyValue($v1);
+                elseif (strpos($l1, 'nilai taksasi bank') !== false) $d['nilai_taksasi'] = SimpleXlsxReader::parseCurrencyValue($v1);
+
+                if (strpos($l2, 'nama pemilik saat ini') !== false && $v2 !== '') $d['nama_pemilik_skrg'] = $v2;
+                elseif (strpos($l2, 'no bpkb') !== false && $v2 !== '') $d['no_bpkb'] = $v2;
+                elseif (strpos($l2, 'no rangka') !== false && $v2 !== '') $d['no_rangka'] = $v2;
+                elseif (strpos($l2, 'no mesin') !== false && $v2 !== '') $d['no_mesin'] = $v2;
+                elseif (strpos($l2, 'masa berlaku stnk') !== false && $v2 !== '') $d['stnk'] = SimpleXlsxReader::parseDateValue($v2) ?: '';
+            }
+
+            // Wajib ada minimal identitas kendaraan agar blok sisa/template kosong tidak ikut masuk
+            if ($d['merk_type'] === '' && $d['nopol'] === '' && $d['no_bpkb'] === '') {
+                continue;
+            }
+
+            $merk = $d['merk_type'];
+            $tipe = '';
+            if (strpos($d['merk_type'], '/') !== false) {
+                $p = explode('/', $d['merk_type'], 2);
+                $merk = trim($p[0]);
+                $tipe = trim($p[1]);
+            }
+
+            $tahun = (int) date('Y') - 5;
+            $warna = '';
+            if ($d['tahun_warna'] !== '') {
+                if (preg_match('/(\d{4})/', $d['tahun_warna'], $ym)) {
+                    $tahun = (int) $ym[1];
+                }
+                if (strpos($d['tahun_warna'], '/') !== false) {
+                    $wp = explode('/', $d['tahun_warna'], 2);
+                    $warna = trim($wp[1]);
+                }
+            }
+
+            $nilaiPasar = $d['nilai_pasar'] ?: ($d['nilai_taksasi'] > 0 ? round($d['nilai_taksasi'] / 0.7) : 0);
+            $nilaiTaksasi = $d['nilai_taksasi'] ?: ($nilaiPasar * 0.70);
+            $persen = ($nilaiPasar > 0 && $nilaiTaksasi > 0) ? round(($nilaiTaksasi / $nilaiPasar) * 100, 1) : 70.0;
+
+            $items[] = [
+                'jenis_agunan' => 'kendaraan',
+                'nama_pemilik' => $d['atas_nama'] ?: ($d['nama_pemilik_bpkb'] ?: ($d['nama_pemilik_skrg'] ?: $defaultNama)),
+                'hubungan_debitur' => 'SENDIRI',
+                'alamat_agunan' => $defaultAlamat,
+                'nomor_dokumen' => $d['no_bpkb'] ?: ($d['nopol'] ?: 'BPKB'),
+                'jenis_surat' => 'BPKB',
+                'merk_kendaraan' => $merk ?: 'Kendaraan',
+                'tipe_kendaraan' => $tipe,
+                'tahun_pembuatan' => $tahun,
+                'warna' => $warna,
+                'no_polisi' => $d['nopol'],
+                'no_bpkb' => $d['no_bpkb'],
+                'no_rangka' => $d['no_rangka'],
+                'no_mesin' => $d['no_mesin'],
+                'masa_berlaku_stnk' => $d['stnk'],
+                'nilai_pasar' => $nilaiPasar,
+                'persen_taksasi' => $persen,
+                'nilai_taksasi' => $nilaiTaksasi,
+                'nilai_likuidasi' => $nilaiTaksasi * 0.70,
+                'keterangan_agunan' => 'Agunan kendaraan bermotor.'
+            ];
+        }
+
+        return $items;
+    }
+
+    private function extractDeposito(array $raw, string $defaultNama, string $defaultAlamat): array
+    {
+        if (empty($raw)) {
+            return [];
+        }
+        // Sheet DEPOSITO (2) punya 2 kolom blok (kiri B..H, kanan L..R) dan bisa berulang vertikal
+        $blocks = [
+            ['lbl1' => 2, 'val1' => 4, 'lbl2' => 6, 'val2' => 8],
+            ['lbl1' => 12, 'val1' => 14, 'lbl2' => 16, 'val2' => 18]
+        ];
+        $items = [];
+
+        foreach ($blocks as $b) {
+            $cur = null;
+            foreach ($raw as $rNum => $cells) {
+                $l1 = strtolower(trim((string) ($cells[$b['lbl1']] ?? '')));
+                $v1 = trim((string) ($cells[$b['val1']] ?? ''));
+                $l2 = strtolower(trim((string) ($cells[$b['lbl2']] ?? '')));
+                $v2 = trim((string) ($cells[$b['val2']] ?? ''));
+
+                if (strpos($l1, 'laporan hasil penilaian deposito') !== false) {
+                    if ($cur !== null && ($cur['nomor_dokumen'] !== '' && $cur['nilai_pasar'] > 0)) {
+                        $items[] = $cur;
+                    }
+                    $cur = [
+                        'jenis_agunan' => 'cashcolateral',
+                        'nama_pemilik' => $defaultNama,
+                        'hubungan_debitur' => 'PEMILIK',
+                        'alamat_agunan' => $defaultAlamat,
+                        'nomor_dokumen' => '',
+                        'no_rekening_bilyet' => '',
+                        'jenis_surat' => 'Bilyet Deposito',
+                        'bank_penerbit' => 'PT. BPR BANK WONOSOBO',
+                        'nilai_pasar' => 0.0,
+                        'persen_taksasi' => 95.0,
+                        'nilai_taksasi' => 0.0,
+                        'nilai_likuidasi' => 0.0,
+                        'keterangan_agunan' => 'Deposito Bank Wonosobo'
+                    ];
+                    continue;
+                }
+                if ($cur === null) {
+                    continue;
+                }
+
+                if (strpos($l1, 'nama pemilik agunan') !== false && $v1 !== '') $cur['nama_pemilik'] = $v1;
+                elseif (strpos($l1, 'alamat pemilik') !== false && $v1 !== '') $cur['alamat_agunan'] = $v1;
+                elseif (strpos($l1, 'hubungan dengan debitur') !== false && $v1 !== '') $cur['hubungan_debitur'] = $v1;
+                elseif (strpos($l1, 'bank penerbit') !== false && $v1 !== '') $cur['bank_penerbit'] = $v1;
+                elseif (strpos($l1, 'nilai nom') !== false) $cur['nilai_pasar'] = SimpleXlsxReader::parseCurrencyValue($v1);
+
+                if ((strpos($l2, 'nomor deposito') !== false || strpos($l2, 'nomor bilyet') !== false) && $v2 !== '') {
+                    $cur['nomor_dokumen'] = $v2;
+                    $cur['no_rekening_bilyet'] = $v2;
+                } elseif (strpos($l2, 'nilai likuidasi') !== false) {
+                    $cur['nilai_taksasi'] = SimpleXlsxReader::parseCurrencyValue($v2);
+                    $cur['nilai_likuidasi'] = $cur['nilai_taksasi'];
+                }
+            }
+            if ($cur !== null && ($cur['nomor_dokumen'] !== '' && $cur['nilai_pasar'] > 0)) {
+                if ($cur['nilai_taksasi'] <= 0) {
+                    $cur['nilai_taksasi'] = $cur['nilai_pasar'] * 0.95;
+                    $cur['nilai_likuidasi'] = $cur['nilai_taksasi'];
+                }
+                $items[] = $cur;
+            }
+        }
+
+        return $items;
+    }
+
+    private function extract6CAndScore(array $raw6C, array $rawScore): array
+    {
+        $res = [
+            'character' => 4, 'capacity' => 4, 'capital' => 4,
+            'collateral' => 4, 'condition' => 4, 'constraint' => 5,
+            'total_score' => 0.0, 'rekomendasi' => 'LAYAK', 'catatan' => '',
+            'tanggal' => '', 'plafon' => 0.0, 'jangka_waktu' => 0, 'suku_bunga' => 0.0,
+            'angsuran_6c' => 0.0,
+        ];
+
+        // Ambil angka skor dari sheet SCORE terlebih dahulu (lebih terstruktur)
+        if (!empty($rawScore)) {
+            foreach ($rawScore as $rNum => $cells) {
+                $c1 = strtoupper(trim((string) ($cells[1] ?? '')));
+                $eVal = SimpleXlsxReader::parseCurrencyValue($cells[5] ?? 0);
+                if ($c1 === 'TANGGAL' && !empty($cells[4])) {
+                    $res['tanggal'] = SimpleXlsxReader::parseDateValue($cells[4]) ?: '';
+                } elseif ($c1 === 'CHARACTER' && $eVal >= 1 && $eVal <= 5) {
+                    $res['character'] = (int) round($eVal);
+                } elseif ($c1 === 'CAPACITY' && $eVal >= 1 && $eVal <= 5) {
+                    $res['capacity'] = (int) round($eVal);
+                } elseif ($c1 === 'CAPITAL' && $eVal >= 1 && $eVal <= 5) {
+                    $res['capital'] = (int) round($eVal);
+                } elseif (strpos($c1, 'CONDITION') !== false && $eVal >= 1 && $eVal <= 5) {
+                    $res['condition'] = (int) round($eVal);
+                } elseif ((strpos($c1, 'COLLATERAL') !== false || strpos($c1, 'COLATERAL') !== false) && $eVal >= 1 && $eVal <= 5) {
+                    $res['collateral'] = (int) round($eVal);
+                } elseif ($c1 === 'JUMLAH' && !empty($cells[9])) {
+                    $res['total_score'] = round(SimpleXlsxReader::parseCurrencyValue($cells[9]), 2);
+                } elseif ($c1 === 'SCORE' && !empty($cells[8])) {
+                    $res['total_score'] = round(SimpleXlsxReader::parseCurrencyValue($cells[8]), 2);
+                } elseif (strpos($c1, 'PINJAMAN SEBESAR') !== false && !empty($cells[8])) {
+                    $res['plafon'] = SimpleXlsxReader::parseCurrencyValue($cells[8]);
+                } elseif ($c1 === 'JANGKA WAKTU' && !empty($cells[8])) {
+                    $res['jangka_waktu'] = (int) preg_replace('/[^\d]/', '', (string) $cells[8]);
+                } elseif ($c1 === 'BUNGA' && !empty($cells[8])) {
+                    $b = SimpleXlsxReader::parseCurrencyValue($cells[8]);
+                    if ($b > 0 && $b <= 1) $b *= 100;
+                    $res['suku_bunga'] = $b;
+                }
+                if (strtoupper(trim((string) ($cells[11] ?? ''))) === 'CATATAN' && isset($rawScore[$rNum + 1][11])) {
+                    $res['catatan'] = trim((string) $rawScore[$rNum + 1][11]);
+                }
+            }
+        }
+
+        // Pelengkap dari sheet 6 C (termasuk angsuran & fallback skor)
+        if (!empty($raw6C)) {
+            $prevLabel = '';
+            foreach ($raw6C as $rNum => $cells) {
+                $col2 = strtoupper(trim((string) ($cells[2] ?? '')));
+                if ($prevLabel === 'CAPACITY' && is_numeric($col2)) $res['capacity'] = $res['capacity'] ?: (int) $col2;
+                elseif ($prevLabel === 'CAPITAL' && is_numeric($col2)) $res['capital'] = $res['capital'] ?: (int) $col2;
+                elseif ($prevLabel === 'COLATERAL' && is_numeric($col2)) $res['collateral'] = $res['collateral'] ?: (int) $col2;
+                elseif ($prevLabel === 'CHARACTER' && is_numeric($col2)) $res['character'] = $res['character'] ?: (int) $col2;
+                elseif (strpos($prevLabel, 'CONDITION') !== false && is_numeric($col2)) $res['condition'] = $res['condition'] ?: (int) $col2;
+                $prevLabel = $col2;
+
+                if (isset($cells[10]) && $rNum === 10) {
+                    $ang = SimpleXlsxReader::parseCurrencyValue($cells[10]);
+                    if ($ang > 0) {
+                        $res['angsuran_6c'] = $ang;
+                    }
+                }
+            }
+        }
+
+        if ($res['total_score'] > 0) {
+            if ($res['total_score'] >= 4.0) {
+                $res['rekomendasi'] = 'LAYAK';
+            } elseif ($res['total_score'] >= 3.0) {
+                $res['rekomendasi'] = 'LAYAK DENGAN SYARAT';
+            } else {
+                $res['rekomendasi'] = 'TIDAK LAYAK';
+            }
+        }
+
+        return $res;
+    }
+
+    private function extractCddSheet(array $rawTdk, array $rawSdr, array $masterInfo): array
+    {
+        $raw = !empty($rawTdk) ? $rawTdk : $rawSdr;
+        $out = [
+            'jenis_cdd' => !empty($rawTdk) ? 'TIDAK SEDERHANA' : 'SEDERHANA',
+            'kewarganegaraan' => 'WNI',
+            'pendidikan_terakhir' => '',
+            'tujuan_transaksi' => 'KREDIT',
+            'sumber_dana' => 'USAHA PRIBADI',
+            'nama_ahli_waris' => '',
+            'hubungan_ahli_waris' => 'Suami/Istri',
+            'alamat_ahli_waris' => '',
+            'no_hp_ahli_waris' => '',
+            'rekening_bank_wonosobo' => '',
+            'rekening_bank_lain' => '',
+            'catatan_cdd' => '',
+            'nik' => '',
+            'jenis_kelamin' => null,
+        ];
+        if (empty($raw)) {
+            return $out;
+        }
+
+        $inAhliWaris = false;
+        $rekenings = [];
+        foreach ($raw as $rNum => $cells) {
+            $lbl = strtolower(trim((string) ($cells[1] ?? '')));
+            $val = trim((string) ($cells[5] ?? ($cells[4] ?? '')));
+            if ($lbl === 'ahli waris') {
+                $inAhliWaris = true;
+                continue;
+            }
+            if (strpos($lbl, 'data pekerjaan') !== false || strpos($lbl, 'data referensi') !== false) {
+                $inAhliWaris = false;
+            }
+
+            if ($inAhliWaris) {
+                if ($lbl === 'nama' && $val !== '') $out['nama_ahli_waris'] = $val;
+                elseif ($lbl === 'alamat' && $val !== '') $out['alamat_ahli_waris'] = $val;
+                elseif (strpos($lbl, 'no telp') !== false && $val !== '') $out['no_hp_ahli_waris'] = $val;
+            } else {
+                if (strpos($lbl, 'nomor identitas') !== false && $val !== '') {
+                    $out['nik'] = preg_replace('/[^\d]/', '', $val);
+                }
+            }
+
+            // Tabel rekening di BPR (biasanya nomor 1, 2 di col 1, jenis di col 2, norek di col 4)
+            if (is_numeric(trim((string) ($cells[1] ?? ''))) && !empty($cells[4]) && preg_match('/\d{2}\.\d{2}\.\d{2}/', (string) $cells[4])) {
+                $rekenings[] = trim((string) $cells[4]);
+            }
+        }
+        if (!empty($rekenings)) {
+            $out['rekening_bank_wonosobo'] = implode(', ', $rekenings);
+        }
+
+        return $out;
+    }
+
+    private function normalizePhone(?string $hp): string
+    {
+        $hp = trim((string) $hp);
+        if ($hp === '' || $hp === '-') {
+            return '';
+        }
+        // Excel numeric sering memangkas nol di depan: 81227990141 -> 081227990141
+        if (preg_match('/^8\d{8,12}$/', $hp)) {
+            return '0' . $hp;
+        }
+        return $hp;
+    }
+
+    private function detectSistemAngsuran(string $jenisPinjaman, string $tujuan): string
+    {
+        $txt = strtoupper($jenisPinjaman . ' ' . $tujuan);
+        if (strpos($txt, 'TEMPO MENURUN') !== false) return 'TEMPO MENURUN';
+        if (strpos($txt, 'TEMPO') !== false) return 'TEMPO';
+        if (strpos($txt, 'FLAT') !== false) return 'FLAT';
+        return 'ANUITAS';
+    }
+
+    private function mapJenisKreditForm(string $rawJenis, string $rawPenggunaan = '', string $rawTujuan = ''): string
+    {
+        $u = strtoupper(trim($rawJenis));
+        if (in_array($u, ['KMK', 'KI', 'KK'], true)) {
+            return $u;
+        }
+        $combined = strtoupper($rawJenis . ' ' . $rawPenggunaan . ' ' . $rawTujuan);
+        if (strpos($combined, 'KONSUM') !== false) {
+            return 'KK';
+        }
+        if (strpos($combined, 'INVESTASI') !== false) {
+            return 'KI';
+        }
+        return 'KMK';
+    }
+
+    private function mapJenisPekerjaanForm(string $rawJenisPekerjaan): string
+    {
+        $norm = function_exists('normalizeJenisPekerjaan')
+            ? normalizeJenisPekerjaan($rawJenisPekerjaan)
+            : strtolower(trim($rawJenisPekerjaan));
+
+        $allowed = ['umum', 'pppk', 'perangkat_desa', 'kpr', 'kretamas', 'cashcolateral'];
+        if (in_array($norm, $allowed, true)) {
+            return $norm;
+        }
+        return 'umum';
+    }
+
+    private function mapRekomendasiForm(string $rawRek): string
+    {
+        $u = strtoupper(trim($rawRek));
+        if (strpos($u, 'TIDAK') !== false || strpos($u, 'TOLAK') !== false) {
+            return 'TIDAK LAYAK';
+        }
+        if (strpos($u, 'SYARAT') !== false || strpos($u, 'CATATAN') !== false) {
+            return 'LAYAK DENGAN SYARAT';
+        }
+        return 'LAYAK';
+    }
+
+    // =========================================================================
+    // VALIDASI DATA HASIL PARSING
+    // =========================================================================
+
     public function validate(array $data, ?PDO $pdo = null): array
     {
         $errors = [];
@@ -319,7 +1376,7 @@ class AnalisisKreditImporter
         $c6 = $data['analisis_6c'] ?? [];
 
         // 1. Data Nasabah
-        if (empty($nasabah['nama_debitur'])) {
+        if (empty(trim((string) ($nasabah['nama_debitur'] ?? '')))) {
             $errors[] = ['sheet' => 'DATA NASABAH', 'kolom' => 'nama_debitur', 'pesan' => 'Nama debitur wajib diisi.'];
         }
 
@@ -330,7 +1387,7 @@ class AnalisisKreditImporter
             $errors[] = ['sheet' => 'DATA NASABAH', 'kolom' => 'nik', 'pesan' => "NIK harus tepat 16 digit angka (ditemukan: " . strlen($nik) . " digit)."];
         }
 
-        if (empty($nasabah['tempat_lahir'])) {
+        if (empty(trim((string) ($nasabah['tempat_lahir'] ?? '')))) {
             $errors[] = ['sheet' => 'DATA NASABAH', 'kolom' => 'tempat_lahir', 'pesan' => 'Tempat lahir debitur wajib diisi.'];
         }
 
@@ -339,15 +1396,15 @@ class AnalisisKreditImporter
             $errors[] = ['sheet' => 'DATA NASABAH', 'kolom' => 'tanggal_lahir', 'pesan' => 'Tanggal lahir tidak valid (format harus YYYY-MM-DD).'];
         }
 
-        if (empty($nasabah['nama_ibu_kandung'])) {
+        if (empty(trim((string) ($nasabah['nama_ibu_kandung'] ?? '')))) {
             $errors[] = ['sheet' => 'DATA NASABAH', 'kolom' => 'nama_ibu_kandung', 'pesan' => 'Nama ibu kandung wajib diisi.'];
         }
 
-        if (empty($nasabah['no_hp'])) {
+        if (empty(trim((string) ($nasabah['no_hp'] ?? '')))) {
             $errors[] = ['sheet' => 'DATA NASABAH', 'kolom' => 'no_hp', 'pesan' => 'Nomor HP wajib diisi.'];
         }
 
-        if (empty($nasabah['alamat_ktp'])) {
+        if (empty(trim((string) ($nasabah['alamat_ktp'] ?? '')))) {
             $errors[] = ['sheet' => 'DATA NASABAH', 'kolom' => 'alamat_ktp', 'pesan' => 'Alamat KTP wajib diisi.'];
         }
 
@@ -359,7 +1416,7 @@ class AnalisisKreditImporter
 
             if (!empty($existing)) {
                 $activePengajuan = array_filter($existing, function ($r) {
-                    return !in_array($r['status_pengajuan'], ['selesai', 'ditolak', 'batal']);
+                    return !in_array($r['status_pengajuan'], ['selesai', 'ditolak', 'batal'], true);
                 });
 
                 if (!empty($activePengajuan)) {
@@ -390,17 +1447,17 @@ class AnalisisKreditImporter
             $errors[] = ['sheet' => 'DATA PINJAMAN', 'kolom' => 'jangka_waktu_bulan', 'pesan' => 'Jangka waktu pinjaman (bulan) harus lebih dari 0.'];
         }
 
-        $bunga = (float) ($pinjaman['suku_bunga_tahunan'] ?? 0);
+        $bunga = SimpleXlsxReader::parseCurrencyValue($pinjaman['suku_bunga_tahunan'] ?? 0);
         if ($bunga <= 0) {
             $warnings[] = ['sheet' => 'DATA PINJAMAN', 'kolom' => 'suku_bunga_tahunan', 'pesan' => 'Suku bunga tahunan 0% atau belum diisi.'];
         }
 
-        if (empty($pinjaman['tujuan_pinjaman'])) {
+        if (empty(trim((string) ($pinjaman['tujuan_pinjaman'] ?? '')))) {
             $errors[] = ['sheet' => 'DATA PINJAMAN', 'kolom' => 'tujuan_pinjaman', 'pesan' => 'Tujuan pinjaman wajib diisi.'];
         }
 
         // 3. Data Usaha
-        if (empty($usaha['nama_usaha'])) {
+        if (empty(trim((string) ($usaha['nama_usaha'] ?? '')))) {
             $errors[] = ['sheet' => 'DATA USAHA', 'kolom' => 'nama_usaha', 'pesan' => 'Nama usaha wajib diisi.'];
         }
 
@@ -443,6 +1500,23 @@ class AnalisisKreditImporter
         ];
     }
 
+    // =========================================================================
+    // PENYIMPANAN KE DATABASE (TERSINKRON DENGAN FORM & SCHEMA)
+    // =========================================================================
+
+    private function getTableColumns(PDO $pdo, string $table): array
+    {
+        try {
+            $cols = [];
+            foreach ($pdo->query("SHOW COLUMNS FROM `{$table}`") as $row) {
+                $cols[$row['Field']] = true;
+            }
+            return $cols;
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
     /**
      * Menyimpan seluruh data hasil import ke dalam database secara transaksional
      */
@@ -455,193 +1529,224 @@ class AnalisisKreditImporter
         $keuangan = $parsedData['keuangan'] ?? [];
         $agunanList = $parsedData['agunan'] ?? [];
         $c6 = $parsedData['analisis_6c'] ?? [];
-        $cdd = $parsedData['cdd'] ?? [];
         $catatan = $parsedData['catatan_analis'] ?? [];
 
         // Normalisasi format data
         $nik = preg_replace('/[^\d]/', '', (string) ($nasabah['nik'] ?? ''));
-        $namaDebitur = trim((string) ($nasabah['nama_debitur'] ?? ''));
+        $namaDebitur = strtoupper(trim((string) ($nasabah['nama_debitur'] ?? '')));
         $tglAnalisa = SimpleXlsxReader::parseDateValue($nasabah['tanggal_analisa'] ?? '') ?: date('Y-m-d');
         $tglLahir = SimpleXlsxReader::parseDateValue($nasabah['tanggal_lahir'] ?? '') ?: '1980-01-01';
         $tglLahirPasangan = SimpleXlsxReader::parseDateValue($pekerjaan['tanggal_lahir_pasangan'] ?? '');
 
         $statusKawin = strtolower(trim((string) ($nasabah['status_perkawinan'] ?? 'lajang')));
-        if (!in_array($statusKawin, ['lajang', 'menikah', 'janda', 'duda'])) {
+        if (!in_array($statusKawin, ['lajang', 'menikah', 'janda', 'duda'], true)) {
             $statusKawin = 'lajang';
         }
 
         $plafon = SimpleXlsxReader::parseCurrencyValue($pinjaman['plafon_pengajuan'] ?? 0);
         $jw = (int) ($pinjaman['jangka_waktu_bulan'] ?? 12);
-        $sukuBunga = (float) ($pinjaman['suku_bunga_tahunan'] ?? 15.0);
+        if ($jw <= 0) {
+            $jw = 12;
+        }
+        $sukuBunga = SimpleXlsxReader::parseCurrencyValue($pinjaman['suku_bunga_tahunan'] ?? 15.0);
         if ($sukuBunga > 0 && $sukuBunga <= 1) {
             $sukuBunga = $sukuBunga * 100;
         }
 
         $pinjamanKe = (int) ($pinjaman['pinjaman_ke'] ?? 1) ?: 1;
-        $jenisKredit = trim((string) ($pinjaman['jenis_pinjaman'] ?? 'KMK')) ?: 'KMK';
-        $tujuanKredit = trim((string) ($pinjaman['tujuan_pinjaman'] ?? 'Modal Usaha / Konsumtif'));
+        $jenisKredit = $this->mapJenisKreditForm(
+            (string) ($pinjaman['jenis_pinjaman'] ?? ''),
+            (string) ($pinjaman['jenis_pengguna'] ?? ''),
+            (string) ($pinjaman['tujuan_pinjaman'] ?? '')
+        );
+        $sistemAngsuran = strtoupper(trim((string) ($pinjaman['sistem_angsuran'] ?? 'ANUITAS')));
+        $jangkaTempo = (strpos($sistemAngsuran, 'TEMPO') !== false) ? 12 : 1;
+        $tujuanKredit = strtoupper(trim((string) ($pinjaman['tujuan_pinjaman'] ?? 'MODAL USAHA / KONSUMTIF')));
+
+        $pekerjaanText = strtoupper(trim((string) ($pekerjaan['jenis_pekerjaan'] ?? 'WIRASWASTA')));
+        $jenisPekerjaanForm = $this->mapJenisPekerjaanForm($pekerjaanText);
 
         // Hitung estimasi angsuran jika belum ada
         $angsuranDiajukan = SimpleXlsxReader::parseCurrencyValue($pinjaman['angsuran_total_estimasi'] ?? 0);
         if ($angsuranDiajukan <= 0 && $plafon > 0 && $jw > 0) {
-            // Rumus Anuitas sederhana
             $bungaBulan = ($sukuBunga / 100) / 12;
             if ($bungaBulan > 0) {
-                $angsuranDiajukan = $plafon * ($bungaBulan / (1 - pow(1 + $bungaBulan, -$jw)));
+                $angsuranDiajukan = round($plafon * ($bungaBulan / (1 - pow(1 + $bungaBulan, -$jw))), 2);
             } else {
-                $angsuranDiajukan = $plafon / $jw;
+                $angsuranDiajukan = round($plafon / $jw, 2);
             }
         }
 
+        // Data Usaha & Cashflow (sinkron dengan form_umum.php & save_section.php)
         $omzetBulan = SimpleXlsxReader::parseCurrencyValue($usaha['omzet_per_bulan'] ?? 0);
-        $biayaOperasional = SimpleXlsxReader::parseCurrencyValue($usaha['biaya_operasional'] ?? 0);
+        $pendapatanLain = SimpleXlsxReader::parseCurrencyValue($usaha['pendapatan_lain'] ?? 0);
         $biayaBahanBaku = SimpleXlsxReader::parseCurrencyValue($usaha['harga_pokok_penjualan'] ?? 0);
         $biayaGaji = SimpleXlsxReader::parseCurrencyValue($usaha['biaya_tenaga_kerja'] ?? 0);
         $biayaSewa = SimpleXlsxReader::parseCurrencyValue($usaha['biaya_sewa'] ?? 0);
         $biayaTransport = SimpleXlsxReader::parseCurrencyValue($usaha['biaya_transportasi'] ?? 0);
         $biayaListrikAir = SimpleXlsxReader::parseCurrencyValue($usaha['biaya_listrik_air'] ?? 0);
         $biayaLainnya = SimpleXlsxReader::parseCurrencyValue($usaha['biaya_lainnya'] ?? 0);
+        $biayaOpsInput = SimpleXlsxReader::parseCurrencyValue($usaha['biaya_operasional'] ?? 0);
 
-        if ($biayaOperasional <= 0) {
-            $biayaOperasional = $biayaBahanBaku + $biayaGaji + $biayaSewa + $biayaTransport + $biayaListrikAir + $biayaLainnya;
+        $rincianBiayaSum = $biayaBahanBaku + $biayaGaji + $biayaSewa + $biayaTransport + $biayaListrikAir + $biayaLainnya;
+        if ($biayaOpsInput > 0) {
+            // Jika sheet punya biaya_operasional terpisah, masukkan ke biaya_lainnya agar form_umum tidak kehilangan nilainya saat edit
+            if ($rincianBiayaSum > 0) {
+                $biayaLainnya += $biayaOpsInput;
+                $biayaOperasional = $rincianBiayaSum + $biayaOpsInput;
+            } else {
+                $biayaLainnya = $biayaOpsInput;
+                $biayaOperasional = $biayaOpsInput;
+            }
+        } else {
+            $biayaOperasional = $rincianBiayaSum;
         }
 
         $labaBersih = SimpleXlsxReader::parseCurrencyValue($usaha['pendapatan_bersih_usaha'] ?? 0);
-        if ($labaBersih <= 0 && $omzetBulan > 0) {
-            $labaBersih = $omzetBulan - $biayaOperasional;
+        if ($labaBersih <= 0 && ($omzetBulan + $pendapatanLain) > 0) {
+            $labaBersih = ($omzetBulan + $pendapatanLain) - $biayaOperasional;
         }
 
-        $biayaHidup = SimpleXlsxReader::parseCurrencyValue($keuangan['pengeluaran_rumah_tangga'] ?? 0);
-        $cicilanLain = SimpleXlsxReader::parseCurrencyValue($keuangan['pengeluaran_angsuran_bank'] ?? 0);
-        $netCashflow = $labaBersih - $biayaHidup - $cicilanLain;
+        $pengRt = SimpleXlsxReader::parseCurrencyValue($keuangan['pengeluaran_rumah_tangga'] ?? 0);
+        $pengListrik = SimpleXlsxReader::parseCurrencyValue($keuangan['pengeluaran_listrik_air'] ?? 0);
+        $pengSosial = SimpleXlsxReader::parseCurrencyValue($keuangan['pengeluaran_sosial_lain'] ?? 0);
+        $cicilanLain = SimpleXlsxReader::parseCurrencyValue($keuangan['pengeluaran_angsuran_bank'] ?? 0)
+            + SimpleXlsxReader::parseCurrencyValue($keuangan['pengeluaran_angsuran_bawon'] ?? 0);
+
+        // Di form_umum & save_section: total_pengeluaran_tetap = biaya_hidup + cicilan_lain
+        $biayaHidup = $pengRt + $pengListrik + $pengSosial;
+        $totalPengeluaranExcel = SimpleXlsxReader::parseCurrencyValue($keuangan['total_pengeluaran'] ?? 0);
+        if ($biayaHidup <= 0 && $totalPengeluaranExcel > $cicilanLain) {
+            $biayaHidup = $totalPengeluaranExcel - $cicilanLain;
+        }
+        $totalPengeluaranTetap = $biayaHidup + $cicilanLain;
+
+        $netCashflow = $labaBersih - $totalPengeluaranTetap;
         $repaymentCapacity = SimpleXlsxReader::parseCurrencyValue($keuangan['repayment_capacity'] ?? 0);
         if ($repaymentCapacity <= 0) {
-            $repaymentCapacity = $netCashflow > 0 ? ($netCashflow * 0.75) : 0;
+            $repaymentCapacity = $netCashflow > 0 ? round($netCashflow * 0.75, 2) : 0;
+        }
+
+        $statusKelayakan = 'LAYAK';
+        if ($angsuranDiajukan > 0) {
+            $statusKelayakan = ($repaymentCapacity >= $angsuranDiajukan) ? 'LAYAK' : 'TIDAK LAYAK';
+        } elseif ($repaymentCapacity <= 0) {
+            $statusKelayakan = 'TIDAK LAYAK';
         }
 
         // Tentukan jenis_jaminan utama
         $jenisJaminanUtama = 'tanah_bangunan';
         if (!empty($agunanList)) {
             $firstType = strtolower(trim((string) ($agunanList[0]['jenis_agunan'] ?? '')));
-            if (in_array($firstType, ['tanah_bangunan', 'kendaraan', 'cashcolateral', 'emas'])) {
+            if (in_array($firstType, ['tanah_bangunan', 'kendaraan', 'cashcolateral', 'emas'], true)) {
                 $jenisJaminanUtama = $firstType;
             }
         }
 
-        // MULAI DATABASE TRANSACTION
+        // Note Analis (Tab Kesimpulan)
+        $noteLines = array_filter([
+            trim((string) ($catatan['hasil_survei'] ?? '')),
+            trim((string) ($catatan['keterangan_tambahan'] ?? '')),
+            trim((string) ($c6['kesimpulan_6c'] ?? '')),
+        ]);
+        $noteAnalis = implode("\n", array_unique($noteLines));
+
+        $colsPengajuan = $this->getTableColumns($pdo, 'pengajuan_kredit');
+        $colsNeraca = $this->getTableColumns($pdo, 'analisa_neraca');
+        $colsKendaraan = $this->getTableColumns($pdo, 'jaminan_kendaraan');
+        $colsTanah = $this->getTableColumns($pdo, 'jaminan_tanah_bangunan');
+        $colsCash = $this->getTableColumns($pdo, 'jaminan_cashcolateral');
+
         $pdo->beginTransaction();
 
         try {
-            // 1. INSERT KE pengajuan_kredit
-            $sqlPengajuan = "INSERT INTO pengajuan_kredit (
-                nama_debitur, nik, npwp, nib, tempat_lahir, tanggal_lahir, nama_ibu_kandung,
-                status_perkawinan, nama_pasangan, tempat_lahir_pasangan, tanggal_lahir_pasangan,
-                pekerjaan_pasangan, alamat_pekerjaan_pasangan, jumlah_tanggungan, no_hp,
-                alamat_ktp, alamat_domisili, dukuh, desa, kecamatan, kota_kabupaten,
-                pekerjaan, jenis_pekerjaan, id_nasabah, alamat_pekerjaan, nama_instansi,
-                telepon_kantor, departemen_bagian, jabatan,
-                nama_usaha, bidang_usaha, lama_usaha, omset_per_bulan, pendapatan_lain,
-                biaya_bahan_baku, biaya_gaji, biaya_listrik, biaya_air, biaya_sewa,
-                biaya_transportasi, biaya_lainnya, biaya_operasional, laba_bersih,
-                repayment_capacity, repayment_capacity_dihitung,
-                biaya_hidup, cicilan_lain, total_pengeluaran_tetap, net_cashflow,
-                jumlah_kredit, jangka_waktu, suku_bunga, tujuan_kredit, pinjaman_ke,
-                angsuran_diajukan, jenis_kredit, jenis_jaminan, status_kelayakan,
-                status_pengajuan, posisi_saat_ini, tanggal_analisa, input_by
-            ) VALUES (
-                ?, ?, ?, ?, ?, ?, ?,
-                ?, ?, ?, ?,
-                ?, ?, ?, ?,
-                ?, ?, ?, ?, ?, ?,
-                ?, ?, ?, ?, ?,
-                ?, ?, ?,
-                ?, ?, ?, ?, ?,
-                ?, ?, ?, ?, ?,
-                ?, ?, ?, ?,
-                ?, ?,
-                ?, ?, ?, ?,
-                ?, ?, ?, ?, ?,
-                ?, ?, ?, ?,
-                'draft', 'analis', ?, ?
-            )";
+            // 1. INSERT KE pengajuan_kredit (kolom dinamis sesuai schema aktif)
+            $pkData = [
+                'nama_debitur' => $namaDebitur,
+                'nik' => $nik,
+                'npwp' => trim((string) ($nasabah['npwp'] ?? '')),
+                'nib' => trim((string) ($nasabah['nib'] ?? '')),
+                'tempat_lahir' => strtoupper(trim((string) ($nasabah['tempat_lahir'] ?? ''))),
+                'tanggal_lahir' => $tglLahir,
+                'nama_ibu_kandung' => strtoupper(trim((string) ($nasabah['nama_ibu_kandung'] ?? ''))),
+                'status_perkawinan' => $statusKawin,
+                'nama_pasangan' => strtoupper(trim((string) ($pekerjaan['nama_pasangan'] ?? ''))),
+                'tempat_lahir_pasangan' => strtoupper(trim((string) ($pekerjaan['tempat_lahir_pasangan'] ?? ''))),
+                'tanggal_lahir_pasangan' => $tglLahirPasangan ?: null,
+                'pekerjaan_pasangan' => strtoupper(trim((string) ($pekerjaan['pekerjaan_pasangan'] ?? ''))),
+                'alamat_pekerjaan_pasangan' => strtoupper(trim((string) ($pekerjaan['alamat_pekerjaan_pasangan'] ?? ''))),
+                'jumlah_tanggungan' => (int) ($nasabah['jumlah_tanggungan'] ?? 0),
+                'no_hp' => $this->normalizePhone($nasabah['no_hp'] ?? ''),
+                'alamat_ktp' => strtoupper(trim((string) ($nasabah['alamat_ktp'] ?? ''))),
+                'alamat_domisili' => strtoupper(trim((string) ($nasabah['alamat_domisili'] ?? $nasabah['alamat_ktp'] ?? ''))),
+                'dukuh' => strtoupper(trim((string) ($nasabah['dukuh'] ?? ''))),
+                'desa' => strtoupper(trim((string) ($nasabah['desa'] ?? ''))),
+                'kecamatan' => strtoupper(trim((string) ($nasabah['kecamatan'] ?? ''))),
+                'kota_kabupaten' => strtoupper(trim((string) ($nasabah['kota_kabupaten'] ?? 'WONOSOBO'))),
+                'pekerjaan' => $pekerjaanText,
+                'jenis_pekerjaan' => $jenisPekerjaanForm,
+                'id_nasabah' => trim((string) ($nasabah['id_nasabah'] ?? '')),
+                'alamat_pekerjaan' => strtoupper(trim((string) ($pekerjaan['alamat_pekerjaan'] ?? ''))),
+                'nama_instansi' => strtoupper(trim((string) ($pekerjaan['nama_instansi_usaha'] ?? ''))),
+                'alamat_instansi' => strtoupper(trim((string) ($pekerjaan['alamat_instansi'] ?? $pekerjaan['alamat_pekerjaan'] ?? ''))),
+                'telepon_kantor' => trim((string) ($pekerjaan['telepon_kantor'] ?? '')),
+                'departemen_bagian' => strtoupper(trim((string) ($pekerjaan['departemen_bagian'] ?? ''))),
+                'jabatan' => strtoupper(trim((string) ($pekerjaan['jabatan'] ?? ''))),
+                'nama_usaha' => strtoupper(trim((string) ($usaha['nama_usaha'] ?? ''))),
+                'bidang_usaha' => strtoupper(trim((string) ($usaha['bidang_usaha'] ?? ''))),
+                'lama_usaha' => strtoupper(trim((string) ($usaha['lama_usaha'] ?? ''))),
+                'omset_per_bulan' => $omzetBulan,
+                'pendapatan_lain' => $pendapatanLain,
+                'biaya_bahan_baku' => $biayaBahanBaku,
+                'biaya_gaji' => $biayaGaji,
+                'biaya_listrik' => $biayaListrikAir,
+                'biaya_air' => 0,
+                'biaya_sewa' => $biayaSewa,
+                'biaya_transportasi' => $biayaTransport,
+                'biaya_lainnya' => $biayaLainnya,
+                'biaya_operasional' => $biayaOperasional,
+                'laba_bersih' => $labaBersih,
+                'cashflow_usaha' => $labaBersih,
+                'repayment_capacity' => $repaymentCapacity,
+                'repayment_capacity_dihitung' => $repaymentCapacity,
+                'biaya_hidup' => $biayaHidup,
+                'cicilan_lain' => $cicilanLain,
+                'total_pengeluaran_tetap' => $totalPengeluaranTetap,
+                'net_cashflow' => $netCashflow,
+                'jumlah_kredit' => $plafon,
+                'jangka_waktu' => $jw,
+                'jangka_tempo' => $jangkaTempo,
+                'suku_bunga' => $sukuBunga,
+                'tujuan_kredit' => $tujuanKredit,
+                'pinjaman_ke' => $pinjamanKe,
+                'angsuran_diajukan' => $angsuranDiajukan,
+                'jenis_kredit' => $jenisKredit,
+                'jenis_jaminan' => $jenisJaminanUtama,
+                'status_kelayakan' => $statusKelayakan,
+                'status_pengajuan' => 'draft',
+                'posisi_saat_ini' => 'analis',
+                'tanggal_analisa' => $tglAnalisa,
+                'note_analis' => $noteAnalis,
+                'input_by' => $userId,
+            ];
 
-            $stmtP = $pdo->prepare($sqlPengajuan);
-            $stmtP->execute([
-                $namaDebitur,
-                $nik,
-                trim((string) ($nasabah['npwp'] ?? '')),
-                trim((string) ($nasabah['nib'] ?? '')),
-                trim((string) ($nasabah['tempat_lahir'] ?? '')),
-                $tglLahir,
-                trim((string) ($nasabah['nama_ibu_kandung'] ?? '')),
-                $statusKawin,
-                trim((string) ($pekerjaan['nama_pasangan'] ?? '')),
-                trim((string) ($pekerjaan['tempat_lahir_pasangan'] ?? '')),
-                $tglLahirPasangan,
-                trim((string) ($pekerjaan['pekerjaan_pasangan'] ?? '')),
-                trim((string) ($pekerjaan['alamat_pekerjaan_pasangan'] ?? '')),
-                (int) ($nasabah['jumlah_tanggungan'] ?? 0),
-                trim((string) ($nasabah['no_hp'] ?? '')),
-                trim((string) ($nasabah['alamat_ktp'] ?? '')),
-                trim((string) ($nasabah['alamat_domisili'] ?? $nasabah['alamat_ktp'] ?? '')),
-                trim((string) ($nasabah['dukuh'] ?? '')),
-                trim((string) ($nasabah['desa'] ?? '')),
-                trim((string) ($nasabah['kecamatan'] ?? '')),
-                trim((string) ($nasabah['kota_kabupaten'] ?? 'WONOSOBO')),
-                trim((string) ($pekerjaan['jenis_pekerjaan'] ?? 'pedagang')),
-                'umum',
-                trim((string) ($nasabah['id_nasabah'] ?? '')),
-                trim((string) ($pekerjaan['alamat_pekerjaan'] ?? '')),
-                trim((string) ($pekerjaan['nama_instansi_usaha'] ?? '')),
-                trim((string) ($pekerjaan['telepon_kantor'] ?? '')),
-                trim((string) ($pekerjaan['departemen_bagian'] ?? '')),
-                trim((string) ($pekerjaan['jabatan'] ?? '')),
-                trim((string) ($usaha['nama_usaha'] ?? '')),
-                trim((string) ($usaha['bidang_usaha'] ?? '')),
-                trim((string) ($usaha['lama_usaha'] ?? '')),
-                $omzetBulan,
-                0, // pendapatan_lain
-                $biayaBahanBaku,
-                $biayaGaji,
-                $biayaListrikAir,
-                0, // biaya_air
-                $biayaSewa,
-                $biayaTransport,
-                $biayaLainnya,
-                $biayaOperasional,
-                $labaBersih,
-                $repaymentCapacity,
-                $repaymentCapacity,
-                $biayaHidup,
-                $cicilanLain,
-                ($biayaHidup + $cicilanLain),
-                $netCashflow,
-                $plafon,
-                $jw,
-                $sukuBunga,
-                $tujuanKredit,
-                $pinjamanKe,
-                $angsuranDiajukan,
-                $jenisKredit,
-                $jenisJaminanUtama,
-                'LAYAK',
-                $tglAnalisa,
-                $userId
-            ]);
+            if (!empty($colsPengajuan)) {
+                $pkData = array_filter($pkData, function ($k) use ($colsPengajuan) {
+                    return isset($colsPengajuan[$k]);
+                }, ARRAY_FILTER_USE_KEY);
+            }
+
+            $colList = implode(', ', array_map(fn($c) => "`$c`", array_keys($pkData)));
+            $placeholders = implode(', ', array_fill(0, count($pkData), '?'));
+            $stmtP = $pdo->prepare("INSERT INTO pengajuan_kredit ({$colList}) VALUES ({$placeholders})");
+            $stmtP->execute(array_values($pkData));
 
             $idPengajuan = (int) $pdo->lastInsertId();
             if ($idPengajuan <= 0) {
                 throw new Exception("Gagal membuat data pengajuan kredit baru.");
             }
 
-            // 2. INSERT KE analisa_neraca
-            $sqlNeraca = "INSERT INTO analisa_neraca (
-                id_pengajuan, aktiva_kas, aktiva_tabungan, aktiva_tanah, aktiva_kendaraan,
-                aktiva_stok, aktiva_lainnya, pasiva_hutang_bank, pasiva_hutang_lain, pasiva_modal,
-                total_aktiva, total_pasiva
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-            
-            $stmtN = $pdo->prepare($sqlNeraca);
+            // 2. INSERT KE analisa_neraca (sebelum + sesudah kredit)
             $aktKas = SimpleXlsxReader::parseCurrencyValue($keuangan['aktiva_kas'] ?? 0);
             $aktTab = SimpleXlsxReader::parseCurrencyValue($keuangan['aktiva_tabungan'] ?? 0);
             $aktTan = SimpleXlsxReader::parseCurrencyValue($keuangan['aktiva_tanah'] ?? 0);
@@ -653,42 +1758,89 @@ class AnalisisKreditImporter
                 $totAkt = $aktKas + $aktTab + $aktTan + $aktKen + $aktStk + $aktLain;
             }
 
-            $pasBank = SimpleXlsxReader::parseCurrencyValue($keuangan['pasiva_hutang_bank'] ?? 0);
+            $pasBank = SimpleXlsxReader::parseCurrencyValue($keuangan['pasiva_hutang_bank'] ?? 0)
+                + SimpleXlsxReader::parseCurrencyValue($keuangan['pasiva_hutang_bawon'] ?? 0);
             $pasLain = SimpleXlsxReader::parseCurrencyValue($keuangan['pasiva_hutang_lain'] ?? 0);
             $pasModal = SimpleXlsxReader::parseCurrencyValue($keuangan['pasiva_modal'] ?? 0);
             $totPas = SimpleXlsxReader::parseCurrencyValue($keuangan['total_pasiva'] ?? 0);
             if ($totPas <= 0) {
                 $totPas = $pasBank + $pasLain + $pasModal;
             }
+            if ($pasModal == 0 && $totAkt > 0) {
+                $pasModal = $totAkt - ($pasBank + $pasLain);
+                $totPas = $totAkt;
+            }
 
-            $stmtN->execute([
-                $idPengajuan, $aktKas, $aktTab, $aktTan, $aktKen,
-                $aktStk, $aktLain, $pasBank, $pasLain, $pasModal,
-                $totAkt, $totPas
-            ]);
+            $aktKasSes = ($keuangan['aktiva_kas_sesudah'] ?? null) !== null ? SimpleXlsxReader::parseCurrencyValue($keuangan['aktiva_kas_sesudah']) : ($aktKas + $plafon);
+            $aktTabSes = ($keuangan['aktiva_tabungan_sesudah'] ?? null) !== null ? SimpleXlsxReader::parseCurrencyValue($keuangan['aktiva_tabungan_sesudah']) : $aktTab;
+            $aktTanSes = ($keuangan['aktiva_tanah_sesudah'] ?? null) !== null ? SimpleXlsxReader::parseCurrencyValue($keuangan['aktiva_tanah_sesudah']) : $aktTan;
+            $aktKenSes = ($keuangan['aktiva_kendaraan_sesudah'] ?? null) !== null ? SimpleXlsxReader::parseCurrencyValue($keuangan['aktiva_kendaraan_sesudah']) : $aktKen;
+            $aktStkSes = ($keuangan['aktiva_stok_sesudah'] ?? null) !== null ? SimpleXlsxReader::parseCurrencyValue($keuangan['aktiva_stok_sesudah']) : $aktStk;
+            $aktLainSes = ($keuangan['aktiva_lainnya_sesudah'] ?? null) !== null ? SimpleXlsxReader::parseCurrencyValue($keuangan['aktiva_lainnya_sesudah']) : $aktLain;
+            $totAktSes = ($keuangan['total_aktiva_sesudah'] ?? null) !== null ? SimpleXlsxReader::parseCurrencyValue($keuangan['total_aktiva_sesudah']) : ($aktKasSes + $aktTabSes + $aktTanSes + $aktKenSes + $aktStkSes + $aktLainSes);
 
-            // 3. INSERT KE analisa_5c
-            $sql5C = "INSERT INTO analisa_5c (
+            $pasBankSes = ($keuangan['pasiva_hutang_bank_sesudah'] ?? null) !== null ? SimpleXlsxReader::parseCurrencyValue($keuangan['pasiva_hutang_bank_sesudah']) : SimpleXlsxReader::parseCurrencyValue($keuangan['pasiva_hutang_bank'] ?? 0);
+            $pasLainSes = ($keuangan['pasiva_hutang_lain_sesudah'] ?? null) !== null ? SimpleXlsxReader::parseCurrencyValue($keuangan['pasiva_hutang_lain_sesudah']) : $pasLain;
+            $pasBawonSes = ($keuangan['pasiva_pinjaman_bawon_sesudah'] ?? null) !== null ? SimpleXlsxReader::parseCurrencyValue($keuangan['pasiva_pinjaman_bawon_sesudah']) : (SimpleXlsxReader::parseCurrencyValue($keuangan['pasiva_hutang_bawon'] ?? 0) + $plafon);
+            $pasModalSes = ($keuangan['pasiva_modal_sesudah'] ?? null) !== null ? SimpleXlsxReader::parseCurrencyValue($keuangan['pasiva_modal_sesudah']) : ($totAktSes - ($pasBankSes + $pasLainSes + $pasBawonSes));
+            $totPasSes = ($keuangan['total_pasiva_sesudah'] ?? null) !== null ? SimpleXlsxReader::parseCurrencyValue($keuangan['total_pasiva_sesudah']) : ($pasBankSes + $pasLainSes + $pasBawonSes + $pasModalSes);
+
+            $neracaData = [
+                'id_pengajuan' => $idPengajuan,
+                'aktiva_kas' => $aktKas,
+                'aktiva_tabungan' => $aktTab,
+                'aktiva_tanah' => $aktTan,
+                'aktiva_kendaraan' => $aktKen,
+                'aktiva_stok' => $aktStk,
+                'aktiva_lainnya' => $aktLain,
+                'pasiva_hutang_bank' => $pasBank,
+                'pasiva_hutang_lain' => $pasLain,
+                'pasiva_modal' => $pasModal,
+                'total_aktiva' => $totAkt,
+                'total_pasiva' => $totPas,
+                'aktiva_kas_sesudah' => $aktKasSes,
+                'aktiva_tabungan_sesudah' => $aktTabSes,
+                'aktiva_tanah_sesudah' => $aktTanSes,
+                'aktiva_kendaraan_sesudah' => $aktKenSes,
+                'aktiva_stok_sesudah' => $aktStkSes,
+                'aktiva_lainnya_sesudah' => $aktLainSes,
+                'pasiva_hutang_bank_sesudah' => $pasBankSes,
+                'pasiva_hutang_lain_sesudah' => $pasLainSes,
+                'pasiva_pinjaman_bawon_sesudah' => $pasBawonSes,
+                'pasiva_modal_sesudah' => $pasModalSes,
+                'total_aktiva_sesudah' => $totAktSes,
+                'total_pasiva_sesudah' => $totPasSes,
+            ];
+            if (!empty($colsNeraca)) {
+                $neracaData = array_filter($neracaData, fn($k) => isset($colsNeraca[$k]), ARRAY_FILTER_USE_KEY);
+            }
+            $nCols = implode(', ', array_map(fn($c) => "`$c`", array_keys($neracaData)));
+            $nPh = implode(', ', array_fill(0, count($neracaData), '?'));
+            $pdo->prepare("INSERT INTO analisa_neraca ({$nCols}) VALUES ({$nPh})")->execute(array_values($neracaData));
+
+            // 3. INSERT KE analisa_5c (sinkron dengan form_umum.php & save_section.php)
+            $scChar = min(5, max(1, (int) ($c6['score_character'] ?? 4) ?: 4));
+            $scCap = min(5, max(1, (int) ($c6['score_capacity'] ?? 4) ?: 4));
+            $scCapital = min(5, max(1, (int) ($c6['score_capital'] ?? 4) ?: 4));
+            $scCond = min(5, max(1, (int) ($c6['score_condition'] ?? 4) ?: 4));
+            $scColl = min(5, max(1, (int) ($c6['score_collateral'] ?? 4) ?: 4));
+            $scConst = min(5, max(1, (int) ($c6['score_constraint'] ?? 5) ?: 5));
+            $totalScore = round(($scChar + $scCap + $scCapital + $scCond + $scColl + $scConst) / 6, 2);
+
+            $rekomendasi6c = $this->mapRekomendasiForm((string) ($c6['rekomendasi_6c'] ?? $catatan['rekomendasi_analis'] ?? 'LAYAK'));
+
+            $stmt5C = $pdo->prepare("INSERT INTO analisa_5c (
                 id_pengajuan, character_score, capacity_score, capital_score, condition_score,
                 collateral_score, constraint_score, total_score, catatan_5c, rekomendasi,
                 catatan_character, catatan_capacity, catatan_capital, catatan_collateral,
                 catatan_condition, catatan_constraint_risk
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
 
-            $scChar = (int) ($c6['score_character'] ?? 4) ?: 4;
-            $scCap = (int) ($c6['score_capacity'] ?? 4) ?: 4;
-            $scCapital = (int) ($c6['score_capital'] ?? 4) ?: 4;
-            $scCond = (int) ($c6['score_condition'] ?? 4) ?: 4;
-            $scColl = (int) ($c6['score_collateral'] ?? 4) ?: 4;
-            $scConst = (int) ($c6['score_constraint'] ?? 5) ?: 5;
-            $totalScore = round(($scChar * 0.2) + ($scCap * 0.3) + ($scCapital * 0.2) + ($scCond * 0.1) + ($scColl * 0.2), 2);
-
-            $stmt5C = $pdo->prepare($sql5C);
             $stmt5C->execute([
                 $idPengajuan, $scChar, $scCap, $scCapital, $scCond,
                 $scColl, $scConst, $totalScore,
                 trim((string) ($c6['kesimpulan_6c'] ?? $catatan['keterangan_tambahan'] ?? 'Memenuhi syarat kelayakan kredit.')),
-                trim((string) ($c6['rekomendasi_6c'] ?? $catatan['rekomendasi_analis'] ?? 'LAYAK')),
+                $rekomendasi6c,
                 trim((string) ($c6['catatan_character'] ?? $catatan['kondisi_karakter'] ?? '')),
                 trim((string) ($c6['catatan_capacity'] ?? '')),
                 trim((string) ($c6['catatan_capital'] ?? '')),
@@ -704,72 +1856,107 @@ class AnalisisKreditImporter
                 $persenTaksasi = (float) ($ag['persen_taksasi'] ?? 70.0) ?: 70.0;
                 $nilaiTaksasi = SimpleXlsxReader::parseCurrencyValue($ag['nilai_taksasi'] ?? 0);
                 if ($nilaiTaksasi <= 0 && $nilaiPasar > 0) {
-                    $nilaiTaksasi = $nilaiPasar * ($persenTaksasi / 100);
+                    $nilaiTaksasi = round($nilaiPasar * ($persenTaksasi / 100), 2);
                 }
                 $nilaiLikuidasi = SimpleXlsxReader::parseCurrencyValue($ag['nilai_likuidasi'] ?? 0);
                 if ($nilaiLikuidasi <= 0 && $nilaiTaksasi > 0) {
-                    $nilaiLikuidasi = $nilaiTaksasi * 0.7;
+                    $nilaiLikuidasi = round($nilaiTaksasi * 0.7, 2);
                 }
 
                 if ($tipeAg === 'kendaraan') {
-                    $stmtKen = $pdo->prepare("INSERT INTO jaminan_kendaraan (
-                        id_pengajuan, merk, tipe, tahun_pembuatan, no_polisi, no_rangka,
-                        no_mesin, nama_pemilik, nilai_pasar, persentase_taksasi, nilai_taksasi,
-                        tipe_valuasi, nilai_taksasi_manual, nilai_likuidasi
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', ?, ?)");
-
-                    $stmtKen->execute([
-                        $idPengajuan,
-                        trim((string) ($ag['merk_kendaraan'] ?? 'Kendaraan')),
-                        trim((string) ($ag['tipe_kendaraan'] ?? '')),
-                        (int) ($ag['tahun_pembuatan'] ?? date('Y') - 5),
-                        trim((string) ($ag['no_polisi'] ?? $ag['nomor_dokumen'] ?? '')),
-                        trim((string) ($ag['no_rangka'] ?? '')),
-                        trim((string) ($ag['no_mesin'] ?? '')),
-                        trim((string) ($ag['nama_pemilik'] ?? $namaDebitur)),
-                        $nilaiPasar,
-                        $persenTaksasi,
-                        $nilaiTaksasi,
-                        $nilaiTaksasi,
-                        $nilaiLikuidasi
-                    ]);
+                    $stnkDate = SimpleXlsxReader::parseDateValue($ag['masa_berlaku_stnk'] ?? '');
+                    $noBpkb = trim((string) ($ag['no_bpkb'] ?? $ag['nomor_dokumen'] ?? ''));
+                    $kendData = [
+                        'id_pengajuan' => $idPengajuan,
+                        'merk' => trim((string) ($ag['merk_kendaraan'] ?? 'Kendaraan')),
+                        'tipe' => trim((string) ($ag['tipe_kendaraan'] ?? '')),
+                        'tahun_pembuatan' => (int) ($ag['tahun_pembuatan'] ?? (date('Y') - 5)),
+                        'warna' => trim((string) ($ag['warna'] ?? '')),
+                        'no_polisi' => trim((string) ($ag['no_polisi'] ?? $ag['nomor_dokumen'] ?? '')),
+                        'no_rangka' => trim((string) ($ag['no_rangka'] ?? '')),
+                        'no_mesin' => trim((string) ($ag['no_mesin'] ?? '')),
+                        'nama_pemilik' => trim((string) ($ag['nama_pemilik'] ?? $namaDebitur)),
+                        'nilai_pasar' => $nilaiPasar,
+                        'persentase_taksasi' => $persenTaksasi,
+                        'nilai_taksasi' => $nilaiTaksasi,
+                        'tipe_valuasi' => 'manual',
+                        'nilai_taksasi_manual' => $nilaiTaksasi,
+                        'nilai_likuidasi' => $nilaiLikuidasi,
+                        'no_bpkb' => $noBpkb ?: null,
+                        'no_stnk' => $noBpkb ?: null,
+                        'masa_berlaku_stnk' => $stnkDate ?: null,
+                    ];
+                    if (!empty($colsKendaraan)) {
+                        $kendData = array_filter($kendData, fn($k) => isset($colsKendaraan[$k]), ARRAY_FILTER_USE_KEY);
+                    }
+                    $kCols = implode(', ', array_map(fn($c) => "`$c`", array_keys($kendData)));
+                    $kPh = implode(', ', array_fill(0, count($kendData), '?'));
+                    $pdo->prepare("INSERT INTO jaminan_kendaraan ({$kCols}) VALUES ({$kPh})")->execute(array_values($kendData));
                 } elseif ($tipeAg === 'cashcolateral' || $tipeAg === 'deposito') {
-                    $stmtCC = $pdo->prepare("INSERT INTO jaminan_cashcolateral (
-                        id_pengajuan, jenis_agunan, nomor_bilyet, nomor_rekening, atas_nama,
-                        nilai_nominal, nilai_taksasi, keterangan
-                    ) VALUES (?, 'bilyet_deposito', ?, ?, ?, ?, ?, ?)");
-
-                    $stmtCC->execute([
-                        $idPengajuan,
-                        trim((string) ($ag['nomor_dokumen'] ?? $ag['no_rekening_bilyet'] ?? '')),
-                        trim((string) ($ag['no_rekening_bilyet'] ?? '')),
-                        trim((string) ($ag['nama_pemilik'] ?? $namaDebitur)),
-                        $nilaiPasar,
-                        $nilaiTaksasi,
-                        trim((string) ($ag['keterangan_agunan'] ?? 'Deposito Bank'))
-                    ]);
+                    $ccData = [
+                        'id_pengajuan' => $idPengajuan,
+                        'jenis_agunan' => 'bilyet_deposito',
+                        'nomor_bilyet' => trim((string) ($ag['nomor_dokumen'] ?? $ag['no_rekening_bilyet'] ?? '')),
+                        'nomor_rekening' => trim((string) ($ag['no_rekening_bilyet'] ?? '')),
+                        'atas_nama' => trim((string) ($ag['nama_pemilik'] ?? $namaDebitur)),
+                        'nilai_nominal' => $nilaiPasar,
+                        'nilai_taksasi' => $nilaiTaksasi,
+                        'keterangan' => trim((string) ($ag['keterangan_agunan'] ?? 'Deposito Bank')),
+                    ];
+                    if (!empty($colsCash)) {
+                        $ccData = array_filter($ccData, fn($k) => isset($colsCash[$k]), ARRAY_FILTER_USE_KEY);
+                    }
+                    $cCols = implode(', ', array_map(fn($c) => "`$c`", array_keys($ccData)));
+                    $cPh = implode(', ', array_fill(0, count($ccData), '?'));
+                    $pdo->prepare("INSERT INTO jaminan_cashcolateral ({$cCols}) VALUES ({$cPh})")->execute(array_values($ccData));
                 } else {
-                    // Default: tanah_bangunan
-                    $stmtTan = $pdo->prepare("INSERT INTO jaminan_tanah_bangunan (
-                        id_pengajuan, alamat_agunan, jenis_surat, nomor_surat, atas_nama,
-                        luas_tanah, luas_bangunan, nilai_pasar, persentase_taksasi,
-                        nilai_taksasi, tipe_valuasi, nilai_taksasi_manual, nilai_likuidasi
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', ?, ?)");
+                    $luasTanah = (float) ($ag['luas_tanah'] ?? 0);
+                    $luasBangunan = (float) ($ag['luas_bangunan'] ?? 0);
+                    $luasBangunan2 = (float) ($ag['luas_bangunan_2'] ?? 0);
+                    $hargaTanahPasar = SimpleXlsxReader::parseCurrencyValue($ag['harga_tanah_pasar'] ?? $ag['harga_tanah_m2'] ?? 0);
+                    $hargaBangunanM2 = SimpleXlsxReader::parseCurrencyValue($ag['harga_bangunan_m2'] ?? 0);
 
-                    $stmtTan->execute([
-                        $idPengajuan,
-                        trim((string) ($ag['alamat_agunan'] ?? $nasabah['alamat_ktp'] ?? '')),
-                        trim((string) ($ag['jenis_surat'] ?? 'SHM')),
-                        trim((string) ($ag['nomor_dokumen'] ?? 'SHM')),
-                        trim((string) ($ag['nama_pemilik'] ?? $namaDebitur)),
-                        (float) ($ag['luas_tanah'] ?? 0),
-                        (float) ($ag['luas_bangunan'] ?? 0),
-                        $nilaiPasar,
-                        $persenTaksasi,
-                        $nilaiTaksasi,
-                        $nilaiTaksasi,
-                        $nilaiLikuidasi
-                    ]);
+                    // Jika template tidak mengisi harga_tanah_pasar / harga_bangunan_m2 secara eksplisit, turunkan dari nilai_pasar agar form edit tidak mereset nilai ke 0
+                    if ($hargaTanahPasar <= 0 && $luasTanah > 0 && $nilaiPasar > 0 && $hargaBangunanM2 <= 0) {
+                        $hargaTanahPasar = round($nilaiPasar / $luasTanah, 2);
+                    }
+
+                    $luasSppt = (float) ($ag['luas_tanah_sppt'] ?? $luasTanah);
+                    $hargaSppt = SimpleXlsxReader::parseCurrencyValue($ag['harga_tanah_sppt'] ?? $hargaTanahPasar);
+                    $wajarSppt = SimpleXlsxReader::parseCurrencyValue($ag['nilai_wajar_sppt'] ?? ($luasSppt * $hargaSppt));
+                    $taksasiSppt = SimpleXlsxReader::parseCurrencyValue($ag['nilai_taksasi_sppt'] ?? ($wajarSppt * ($persenTaksasi / 100)));
+                    $likSppt = SimpleXlsxReader::parseCurrencyValue($ag['nilai_likuidasi_sppt'] ?? ($taksasiSppt * 0.7));
+
+                    $tanahData = [
+                        'id_pengajuan' => $idPengajuan,
+                        'alamat_agunan' => trim((string) ($ag['alamat_agunan'] ?? $nasabah['alamat_ktp'] ?? '')),
+                        'jenis_surat' => trim((string) ($ag['jenis_surat'] ?? 'SHM')),
+                        'nomor_surat' => trim((string) ($ag['nomor_dokumen'] ?? 'SHM')),
+                        'atas_nama' => trim((string) ($ag['nama_pemilik'] ?? $namaDebitur)),
+                        'kategori_agunan' => trim((string) ($ag['kategori_agunan'] ?? 'rumah_tinggal')),
+                        'luas_tanah' => $luasTanah,
+                        'luas_tanah_sppt' => $luasSppt,
+                        'harga_tanah_sppt' => $hargaSppt,
+                        'nilai_wajar_sppt' => $wajarSppt,
+                        'nilai_taksasi_sppt' => $taksasiSppt,
+                        'nilai_likuidasi_sppt' => $likSppt,
+                        'harga_tanah_pasar' => $hargaTanahPasar,
+                        'luas_bangunan' => $luasBangunan,
+                        'luas_bangunan_2' => $luasBangunan2,
+                        'harga_bangunan_m2' => $hargaBangunanM2,
+                        'nilai_pasar' => $nilaiPasar,
+                        'persentase_taksasi' => $persenTaksasi,
+                        'nilai_taksasi' => $nilaiTaksasi,
+                        'tipe_valuasi' => 'manual',
+                        'nilai_taksasi_manual' => $nilaiTaksasi,
+                        'nilai_likuidasi' => $nilaiLikuidasi,
+                    ];
+                    if (!empty($colsTanah)) {
+                        $tanahData = array_filter($tanahData, fn($k) => isset($colsTanah[$k]), ARRAY_FILTER_USE_KEY);
+                    }
+                    $tCols = implode(', ', array_map(fn($c) => "`$c`", array_keys($tanahData)));
+                    $tPh = implode(', ', array_fill(0, count($tanahData), '?'));
+                    $pdo->prepare("INSERT INTO jaminan_tanah_bangunan ({$tCols}) VALUES ({$tPh})")->execute(array_values($tanahData));
                 }
             }
 
@@ -781,7 +1968,6 @@ class AnalisisKreditImporter
                 logActivity($userId, $logText);
             }
 
-            // COMMIT SEMUA PERUBAHAN KE DATABASE
             $pdo->commit();
 
             return $idPengajuan;
