@@ -1,1 +1,369 @@
-1. HASIL CETAKAN TAMBAHKAN 2 KOTAK FOTO 
+# PROMPT PEMBUATAN MODUL AJAR PROJEK TEACHING FACTORY (TEFA)
+## KELAS XII REKAYASA PERANGKAT LUNAK – SMK NU KEJAJAR
+
+**PERAN ANDA**
+
+Bertindaklah sebagai:
+1. Ahli pengembangan kurikulum SMK.
+2. Guru profesional Konsentrasi Keahlian Rekayasa Perangkat Lunak (RPL).
+3. Praktisi Teaching Factory (TEFA) di SMK.
+4. Asesor kompetensi keahlian RPL.
+5. Penyusun perangkat pembelajaran berbasis Project Based Learning (PjBL).
+
+**TUGAS UTAMA**
+
+Saya mengunggah beberapa dokumen yang berkaitan dengan projek pembuatan aplikasi kasir (Point of Sales/POS).
+
+Tugas Anda adalah membaca, menganalisis, mengintegrasikan, dan menyatukan seluruh dokumen tersebut menjadi SATU MODUL AJAR PROJEK TEACHING FACTORY (TEFA) yang lengkap untuk siswa kelas XII RPL SMK NU Kejajar.
+
+Jangan hanya menggabungkan file secara langsung. Lakukan penyelarasan materi, urutan pembelajaran, tujuan pembelajaran, aktivitas guru dan siswa, asesmen, remedial, serta jobsheet agar menjadi satu kesatuan pembelajaran yang utuh.
+
+## A. IDENTITAS MODUL
+
+Gunakan identitas berikut:
+
+- Satuan Pendidikan: SMK NU Kejajar
+- Program Keahlian: Pengembangan Perangkat Lunak dan Gim (PPLG), jika sesuai nomenklatur sekolah
+- Konsentrasi Keahlian: Rekayasa Perangkat Lunak (RPL)
+- Fase: F
+- Kelas: XII
+- Model Pembelajaran: Project Based Learning (PjBL)
+- Pendekatan: Teaching Factory (TEFA)
+- Produk Projek: Aplikasi Kasir Berbasis Web (Point of Sales/POS)
+- Teknologi: Laravel, PHP, MySQL, Blade, Tailwind CSS dan JavaScript
+- Alokasi waktu: Mengacu pada dokumen sumber, dengan rancangan 80 JP apabila sesuai.
+- Tahun Pelajaran: 2026/2027
+
+## B. KETENTUAN PENGOLAHAN DOKUMEN
+
+1. Baca seluruh file yang saya unggah sampai selesai.
+2. Jadikan seluruh dokumen sebagai sumber utama.
+3. Pertahankan materi teknis yang sudah ada.
+4. Jangan menghilangkan langkah praktik penting.
+5. Hilangkan bagian yang berulang.
+6. Perbaiki susunan bahasa agar profesional, sistematis, dan mudah dipahami siswa.
+7. Sesuaikan materi dengan kompetensi siswa kelas XII RPL.
+8. Pastikan seluruh materi saling berhubungan dari awal sampai produk selesai.
+9. Jangan membuat klaim kemitraan industri yang belum terbukti.
+10. Jika terdapat perbedaan konfigurasi teknis dalam dokumen, identifikasi dan berikan catatan penyelarasan, jangan menggabungkan konfigurasi yang saling bertentangan secara sembarangan.
+
+## C. STRUKTUR MODUL AJAR YANG WAJIB DIBUAT
+
+### BAB 1. INFORMASI UMUM
+- Identitas modul.
+- Rasional pembelajaran.
+- Karakteristik peserta didik.
+- Kompetensi awal.
+- Sarana dan prasarana.
+- Target peserta didik.
+- Model dan metode pembelajaran.
+- Karakteristik Teaching Factory.
+
+### BAB 2. KOMPONEN INTI PEMBELAJARAN
+- Capaian pembelajaran.
+- Tujuan pembelajaran.
+- Indikator ketercapaian tujuan pembelajaran.
+- Pemahaman bermakna.
+- Pertanyaan pemantik.
+- Materi pembelajaran.
+- Profil kompetensi dan budaya kerja industri.
+- Keterkaitan pembelajaran dengan kebutuhan dunia kerja.
+
+### BAB 3. DESAIN PEMBELAJARAN TEACHING FACTORY
+
+Susun pembelajaran dengan alur kerja industri:
+
+1. Identifikasi kebutuhan pelanggan.
+2. Analisis kebutuhan sistem.
+3. Perencanaan proyek.
+4. Desain sistem dan database.
+5. Proses produksi aplikasi.
+6. Pengujian dan Quality Control.
+7. Perbaikan produk.
+8. Uji penerimaan pengguna (UAT).
+9. Presentasi dan demonstrasi.
+10. Serah terima produk.
+
+Jelaskan aktivitas guru, aktivitas siswa, produk yang dihasilkan, dan standar kualitas pada setiap tahapan.
+
+### BAB 4. RENCANA PEMBELAJARAN
+
+Susun jadwal pembelajaran berdasarkan 12 modul praktik yang terdapat dalam dokumen sumber.
+
+Setiap pertemuan wajib memuat:
+- Tujuan pembelajaran.
+- Materi.
+- Kegiatan pendahuluan.
+- Kegiatan inti.
+- Kegiatan penutup.
+- Aktivitas guru.
+- Aktivitas siswa.
+- Alokasi waktu.
+- Media dan sumber belajar.
+- Asesmen.
+- Produk atau bukti kerja.
+
+### BAB 5. MATERI PEMBELAJARAN DAN PRAKTIK PROJEK
+
+Integrasikan seluruh materi teknis menjadi 12 modul:
+
+1. Persiapan dan instalasi lingkungan Laravel.
+2. Perancangan database dan relasi.
+3. Login, autentikasi, role dan middleware.
+4. CRUD kategori.
+5. CRUD produk.
+6. CRUD pelanggan.
+7. Manajemen pengguna dan kasir.
+8. Manajemen shift kasir.
+9. Transaksi Point of Sales (POS).
+10. Pembuatan struk dan cetak thermal.
+11. Dashboard dan laporan.
+12. Pengujian, perbaikan bug dan presentasi projek.
+
+Jangan hanya memberikan teori. Sertakan langkah praktik, file yang dikerjakan, hasil yang diharapkan, dan kriteria keberhasilan setiap modul.
+
+### BAB 6. ASESMEN PEMBELAJARAN
+
+Buat asesmen secara lengkap yang terdiri atas:
+
+**1. Asesmen diagnostik**
+- Pertanyaan awal.
+- Tes pengetahuan dasar.
+- Pemetaan kompetensi awal.
+
+**2. Asesmen formatif**
+- Penilaian setiap modul.
+- Observasi praktik.
+- Penilaian proses kerja.
+- Penilaian jobsheet.
+- Penilaian kolaborasi.
+
+**3. Asesmen sumatif**
+- Penilaian produk aplikasi.
+- Penilaian demonstrasi.
+- Penilaian presentasi.
+- Penilaian individu.
+- Penilaian kelompok.
+
+**4. Rubrik penilaian**
+
+Buat rubrik dengan skala 1–4, indikator yang jelas, bobot setiap komponen, dan cara menghitung nilai akhir dengan total 100.
+
+Pastikan indikator mencakup:
+- Instalasi dan struktur proyek.
+- Database dan relasi.
+- Autentikasi dan hak akses.
+- CRUD.
+- Shift kasir.
+- Transaksi POS.
+- Laporan.
+- UI dan struk.
+- Dokumentasi dan sikap kerja.
+
+**5. Instrumen penilaian**
+
+Sediakan tabel penilaian yang siap digunakan guru, termasuk kolom nama siswa, indikator, skor, nilai, dan catatan.
+
+### BAB 7. REMEDIAL DAN PENGAYAAN
+
+Buat program remedial yang benar-benar dapat diterapkan.
+
+Setiap remedial harus memuat:
+- Kompetensi yang belum tercapai.
+- Penyebab kesulitan.
+- Materi yang perlu diulang.
+- Aktivitas perbaikan.
+- Tugas praktik.
+- Instrumen asesmen ulang.
+- Kriteria ketuntasan.
+
+Buat remedial khusus untuk:
+- Kesulitan instalasi Laravel.
+- Kesulitan database.
+- Kesulitan autentikasi.
+- Kesulitan CRUD.
+- Kesulitan transaksi POS.
+- Kesulitan validasi stok.
+- Kesulitan membuat laporan.
+- Kesulitan pengujian aplikasi.
+
+Tambahkan kegiatan pengayaan bagi siswa yang sudah mencapai kompetensi.
+
+### BAB 8. JOBSHEET PRAKTIK SISWA
+
+Ini merupakan bagian yang sangat penting.
+
+Buat 12 jobsheet lengkap dan terpisah sesuai urutan modul praktik.
+
+Setiap jobsheet wajib memiliki format:
+
+1. Identitas jobsheet.
+2. Judul pekerjaan.
+3. Tujuan praktik.
+4. Kompetensi yang dilatih.
+5. Alat dan bahan.
+6. Keselamatan dan kesehatan kerja.
+7. Dasar teori singkat.
+8. Langkah kerja secara rinci dan berurutan.
+9. File atau bagian program yang dikerjakan.
+10. Hasil yang harus dicapai.
+11. Tugas praktik siswa.
+12. Pertanyaan analisis.
+13. Checklist keberhasilan.
+14. Tabel hasil pengamatan.
+15. Dokumentasi atau bukti praktik.
+16. Penilaian guru.
+17. Kesimpulan siswa.
+18. Tanda tangan guru pembimbing.
+
+Jobsheet harus mudah dipahami siswa dan dapat langsung digunakan saat praktik di laboratorium komputer.
+
+### BAB 9. PENGUJIAN DAN QUALITY CONTROL
+
+Buat instrumen pengujian aplikasi yang mencakup:
+- Pengujian login.
+- Pengujian hak akses.
+- Pengujian CRUD.
+- Pengujian shift.
+- Pengujian transaksi.
+- Pengujian stok.
+- Pengujian pembayaran.
+- Pengujian struk.
+- Pengujian laporan.
+- Pengujian keamanan dasar.
+
+Sertakan format test case:
+- ID pengujian.
+- Skenario.
+- Langkah pengujian.
+- Hasil yang diharapkan.
+- Hasil aktual.
+- Status.
+- Catatan perbaikan.
+
+### BAB 10. DOKUMENTASI PRODUK DAN PRESENTASI
+
+Buat format:
+- Laporan perkembangan projek.
+- Dokumentasi aplikasi.
+- Bug report.
+- Form UAT.
+- Berita acara serah terima produk.
+- Panduan pengguna.
+- Format presentasi hasil projek.
+- Refleksi siswa dan guru.
+
+## D. STANDAR KUALITAS MODUL TEFA
+
+Pastikan modul mencerminkan budaya kerja industri:
+
+1. Berorientasi pada kebutuhan pelanggan.
+2. Memiliki standar hasil produk.
+3. Memiliki pembagian tugas dan tanggung jawab.
+4. Menggunakan SOP kerja.
+5. Memiliki kontrol kualitas.
+6. Memiliki dokumentasi pekerjaan.
+7. Memiliki pengujian produk.
+8. Memiliki evaluasi dan perbaikan.
+9. Memiliki simulasi atau keterlibatan pengguna.
+10. Memiliki proses serah terima produk.
+
+Gunakan bahasa formal pendidikan yang tetap mudah dipahami siswa SMK.
+
+## E. FORMAT HASIL AKHIR
+
+Hasil akhir harus berupa SATU DOKUMEN WORD (.DOCX), bukan beberapa file terpisah.
+
+Ketentuan dokumen:
+- Tampilan profesional seperti modul ajar SMK.
+- Cover menarik dan formal.
+- Daftar isi.
+- Penomoran bab dan subbab konsisten.
+- Header dan footer.
+- Nomor halaman.
+- Tabel rapi.
+- Jobsheet menggunakan format siap cetak.
+- Rubrik asesmen mudah diisi.
+- Ruang jawaban siswa mencukupi.
+- Gunakan font Arial atau Calibri.
+- Ukuran kertas A4.
+- Margin standar dokumen pendidikan.
+- Setiap jobsheet memiliki batas dan identitas yang jelas.
+- Tidak ada bagian yang terpotong.
+- Tidak ada materi yang berulang tanpa alasan.
+
+## F. KETENTUAN AKHIR
+
+Sebelum menghasilkan dokumen:
+
+1. Lakukan pemeriksaan kelengkapan seluruh bab.
+2. Pastikan 12 jobsheet tersedia.
+3. Pastikan instrumen asesmen lengkap.
+4. Pastikan remedial dan pengayaan tersedia.
+5. Pastikan rubrik memiliki bobot total 100.
+6. Pastikan materi teknis sesuai dokumen sumber.
+7. Pastikan alur TEFA konsisten dari kebutuhan pelanggan hingga serah terima produk.
+8. Periksa kembali tata bahasa, tabel, dan format Word.
+
+**HASIL YANG SAYA INGINKAN:**
+
+Satu Modul Ajar Projek TEFA yang benar-benar lengkap, profesional, operasional, dan siap digunakan oleh guru serta siswa kelas XII RPL SMK NU Kejajar.
+
+Modul harus menjadi pedoman guru dalam mengajar sekaligus buku panduan praktik siswa dalam menyelesaikan projek aplikasi kasir sampai menjadi produk yang siap didemonstrasikan.
+
+Jangan hanya memberikan kerangka atau daftar isi. Kembangkan seluruh bagian menjadi materi lengkap dan siap digunakan.
+
+Setelah selesai, buatkan file Word dan berikan tautan untuk mengunduhnya.
+## G. DESAIN COVER MODUL AJAR TEACHING FACTORY (TEFA)
+
+Buat desain cover modul ajar yang menarik, profesional, modern, dan berstandar dokumen pendidikan SMK.
+
+**1. Identitas pada Cover**
+
+Tampilkan tulisan berikut dengan susunan hierarki yang jelas:
+
+- LOGO SMK NU KEJAJAR (gunakan logo resmi jika tersedia dari file yang saya unggah; jangan membuat logo pengganti).
+- MODUL AJAR PROJEK
+- TEACHING FACTORY (TEFA)
+- PENGEMBANGAN APLIKASI KASIR BERBASIS WEB (POINT OF SALES / POS)
+- KONSENTRASI KEAHLIAN REKAYASA PERANGKAT LUNAK (RPL)
+- KELAS XII
+- SMK NU KEJAJAR
+- TAHUN PELAJARAN 2026/2027
+
+**2. Konsep Visual Cover**
+
+Gunakan konsep desain:
+- Modern, elegan, futuristik, dan profesional.
+- Dominasi warna biru navy, biru teknologi, putih, dan aksen oranye atau emas.
+- Menggambarkan dunia teknologi informasi, pemrograman, dan industri digital.
+- Gunakan ilustrasi laptop/monitor yang menampilkan dashboard aplikasi kasir.
+- Tambahkan elemen visual berupa kode pemrograman, database, jaringan digital, dan antarmuka POS.
+- Tampilkan ilustrasi siswa SMK yang sedang mengembangkan aplikasi di laboratorium komputer apabila sesuai dengan komposisi desain.
+- Gunakan tata letak yang bersih, tidak terlalu ramai, dan memiliki ruang kosong yang proporsional.
+
+**3. Standar Tata Letak**
+
+- Ukuran kertas F4 portrait.
+- Resolusi tinggi dan siap dicetak.
+- Judul utama menjadi fokus visual.
+- Logo sekolah ditempatkan di bagian atas.
+- Ilustrasi aplikasi kasir berada di bagian tengah.
+- Identitas sekolah dan tahun pelajaran berada di bagian bawah.
+- Gunakan font modern yang mudah dibaca.
+- Pastikan tidak ada teks terpotong, salah ejaan, atau elemen yang saling bertumpuk.
+
+**4. Integrasi ke Dokumen Word**
+
+- Cover harus menjadi halaman pertama dokumen Word.
+- Gunakan desain cover penuh halaman.
+- Jangan menampilkan nomor halaman pada cover.
+- Halaman berikutnya dimulai dengan identitas dan informasi umum modul.
+- Pastikan desain cover menyatu dengan tema warna pada seluruh dokumen.
+- Buat tampilan cover yang layak digunakan sebagai dokumen resmi sekolah.
+
+**5. Ketentuan Penting**
+
+Jangan menggunakan logo sekolah hasil karangan AI. Jika logo resmi tidak tersedia, sediakan ruang khusus bertuliskan LOGO SMK NU KEJAJAR untuk diganti dengan logo asli.
+
+Hasilkan cover yang terlihat seperti modul projek Teaching Factory SMK profesional, bukan cover tugas sekolah biasa.
