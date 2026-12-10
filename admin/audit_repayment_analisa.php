@@ -64,31 +64,31 @@ function formatRupiahOutput($num) {
 <html lang="id">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Audit Trail Repayment Analisa</title>
     <link rel="stylesheet" href="../assets/style.css">
 </head>
 <body>
-    <?php include __DIR__ . '/../includes/navbar.php'; ?>
+    <?php
+    $page_title = 'Audit Trail Repayment Analisa';
+    $page_subtitle = 'Catatan hasil perhitungan dan dasar parameter saat petugas menyimpan analisis';
+    include __DIR__ . '/../includes/navbar.php';
+    ?>
 
     <div class="container">
-        <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:1rem; margin-bottom:1.5rem;">
+        <?php
+        $page_actions = ($idPengajuan > 0)
+            ? '<a href="../analis/riwayat.php" class="btn btn-secondary">&larr; Kembali ke Riwayat</a>'
+            : '<a href="../admin/dashboard.php" class="btn btn-secondary">&larr; Dashboard</a>';
+        include __DIR__ . '/../includes/page_header.inc.php';
+        ?>
+        <div class="alert alert-info" style="font-size:0.88rem;">
             <div>
-                <h1>Audit Trail Repayment Analisa</h1>
-                <p style="color:#64748b; margin-top:0.5rem; font-size:0.92rem;">
-                    Catatan hasil perhitungan dan dasar parameter ketika petugas (Analis) melakukan proses simpan.
-                    <?php if ($idPengajuan > 0): ?>
-                        <br>Filter: Pengajuan #<?= $idPengajuan ?>. <a href="audit_repayment_analisa.php" style="color:var(--primary); text-decoration:underline;">Tampilkan Semua</a>
-                    <?php endif; ?>
-                </p>
-                <p style="color:#b45309; margin-top:0.35rem; font-size:0.85rem; font-weight:600;">
-                    Audit trail hanya dapat dilihat, untuk keperluan kepatuhan (compliance).
-                </p>
+                <strong>Compliance Read-Only:</strong> Audit trail hanya dapat dilihat.
+                <?php if ($idPengajuan > 0): ?>
+                    Filter aktif: Pengajuan #<?= $idPengajuan ?>. <a href="audit_repayment_analisa.php" style="color:var(--primary); text-decoration:underline; font-weight:600;">Tampilkan Semua</a>
+                <?php endif; ?>
             </div>
-            <?php if ($idPengajuan > 0): ?>
-            <a href="../analis/riwayat.php" class="btn btn-secondary">&larr; Kembali ke Riwayat</a>
-            <?php else: ?>
-            <a href="../admin/dashboard.php" class="btn btn-secondary">&larr; Dashboard</a>
-            <?php endif; ?>
         </div>
 
         <div class="card table-responsive">

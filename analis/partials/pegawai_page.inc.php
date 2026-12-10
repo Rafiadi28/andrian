@@ -20,13 +20,17 @@ include __DIR__ . '/pegawai_head_raw.inc.php';
 ?>
 
 <body>
-    <?php include __DIR__ . '/../../includes/navbar.php'; ?>
+    <?php
+    $page_title = 'Input Analisa Kredit (' . strtoupper(str_replace('_', ' ', $pegawai_tipe_save)) . ')';
+    $page_subtitle = $FORM_BANNER !== '' ? $FORM_BANNER : 'Formulir analisa pengajuan kredit';
+    include __DIR__ . '/../../includes/navbar.php';
+    ?>
 
     <div class="container form-content">
+        <?php include __DIR__ . '/../../includes/page_header.inc.php'; ?>
         <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; flex-wrap:wrap;">
             <div style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap;">
                 <button type="button" class="btn btn-secondary" onclick="if (document.referrer) { history.back(); } else { window.location.href = '../dashboard.php'; }">← Kembali</button>
-                <h2 style="margin:0;">Input Analisa Kredit</h2>
             </div>
             <a href="riwayat.php" class="btn btn-secondary">Lihat Riwayat</a>
         </div>

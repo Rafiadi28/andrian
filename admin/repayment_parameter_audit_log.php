@@ -48,27 +48,24 @@ function auditRoleLabel($role, array $labels) {
 <html lang="id">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Audit Log Parameter Repayment</title>
     <link rel="stylesheet" href="../assets/style.css">
 </head>
 <body>
-    <?php include __DIR__ . '/../includes/navbar.php'; ?>
+    <?php
+    $page_title = 'Audit Log Parameter Repayment';
+    $page_subtitle = 'Catatan permanen seluruh perubahan master parameter repayment' . ($idParameter > 0 ? " (Filter: parameter #{$idParameter})" : '');
+    include __DIR__ . '/../includes/navbar.php';
+    ?>
 
     <div class="container">
-        <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:1rem; margin-bottom:1.5rem;">
-            <div>
-                <h1>Audit Log Parameter Repayment</h1>
-                <p style="color:#64748b; margin-top:0.5rem; font-size:0.92rem;">
-                    Catatan permanen seluruh perubahan master parameter repayment.
-                    <?php if ($idParameter > 0): ?>
-                        Filter: parameter #<?= $idParameter ?>.
-                    <?php endif; ?>
-                </p>
-                <p style="color:#b45309; margin-top:0.35rem; font-size:0.85rem; font-weight:600;">
-                    Audit log tidak dapat diedit atau dihapus.
-                </p>
-            </div>
-            <a href="master_parameter_repayment.php" class="btn btn-secondary">&larr; Kembali ke Master Parameter</a>
+        <?php
+        $page_actions = '<a href="master_parameter_repayment.php" class="btn btn-secondary">&larr; Kembali ke Master Parameter</a>';
+        include __DIR__ . '/../includes/page_header.inc.php';
+        ?>
+        <div class="alert alert-info" style="font-size:0.88rem;">
+            <strong>Audit Permanen:</strong> Catatan audit log tidak dapat diedit atau dihapus.
         </div>
 
         <div class="card table-responsive">

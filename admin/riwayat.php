@@ -71,89 +71,38 @@ $approvals = $stmt->fetchAll();
 <html lang="id">
 <head>
     <meta charset="UTF-8">
-    <title>Riwayat Approval Kredit</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Riwayat Approval - Admin</title>
     <link rel="stylesheet" href="../assets/style.css">
-    <style>
-        .filter-container {
-            background: #fff;
-            padding: 1.5rem;
-            border-radius: 0.5rem;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-            margin-bottom: 2rem;
-            display: flex;
-            gap: 1rem;
-            align-items: flex-end;
-            flex-wrap: wrap;
-        }
-        .filter-group {
-            display: flex;
-            flex-direction: column;
-            gap: 0.5rem;
-        }
-        .filter-group label {
-            font-size: 0.9rem;
-            font-weight: 600;
-            color: #4b5563;
-        }
-        .filter-input {
-            padding: 0.5rem;
-            border: 1px solid #d1d5db;
-            border-radius: 0.375rem;
-            font-size: 0.9rem;
-        }
-        .pagination {
-            display: flex;
-            justify-content: center;
-            gap: 0.5rem;
-            margin-top: 2rem;
-        }
-        .page-link {
-            padding: 0.5rem 1rem;
-            border: 1px solid #d1d5db;
-            border-radius: 0.375rem;
-            background: white;
-            color: #374151;
-            text-decoration: none;
-        }
-        .page-link.active {
-            background: #2563eb;
-            color: white;
-            border-color: #2563eb;
-        }
-        .page-link :hover:not(.active) {
-            background: #f3f4f6;
-        }
-    </style>
 </head>
 <body>
-    <?php include __DIR__ . '/../includes/navbar.php'; ?>
+    <?php $page_title = 'Riwayat Proses Approval Kredit'; $page_subtitle = 'Monitoring seluruh histori persetujuan kredit lintas pejabat'; include __DIR__ . '/../includes/navbar.php'; ?>
 
     <div class="container">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
-             <h1>Riwayat Proses Approval Kredit</h1>
-        </div>
+        <?php include __DIR__ . '/../includes/page_header.inc.php'; ?>
 
         <!-- Filter Form -->
-        <form method="GET" class="filter-container">
-            <div class="filter-group">
-                <label>Cari (Debitur/Approver)</label>
-                <input type="text" name="search" class="filter-input" placeholder="Nama..." value="<?= htmlspecialchars($search) ?>">
-            </div>
-            <div class="filter-group">
-                <label>Dari Tanggal</label>
-                <input type="date" name="start_date" class="filter-input" value="<?= htmlspecialchars($start_date) ?>">
-            </div>
-             <div class="filter-group">
-                <label>Sampai Tanggal</label>
-                <input type="date" name="end_date" class="filter-input" value="<?= htmlspecialchars($end_date) ?>">
-            </div>
-            <div class="filter-group">
-                <button type="submit" class="btn btn-primary" style="padding: 0.6rem 1rem;">Filter</button>
-            </div>
-            <div class="filter-group">
-                 <a href="riwayat.php" class="btn btn-secondary" style="padding: 0.6rem 1rem;">Reset</a>
+        <div class="filter-section">
+        <form method="GET" style="margin:0;">
+            <div class="filter-row">
+                <div>
+                    <label class="filter-label">Cari (Debitur/Approver)</label>
+                    <input type="text" name="search" placeholder="Nama..." value="<?= htmlspecialchars($search) ?>">
+                </div>
+                <div>
+                    <label class="filter-label">Dari Tanggal</label>
+                    <input type="date" name="start_date" value="<?= htmlspecialchars($start_date) ?>">
+                </div>
+                <div>
+                    <label class="filter-label">Sampai Tanggal</label>
+                    <input type="date" name="end_date" value="<?= htmlspecialchars($end_date) ?>">
+                </div>
+                <div></div>
+                <button type="submit" class="btn btn-primary">Filter</button>
+                <a href="riwayat.php" class="btn btn-secondary">Reset</a>
             </div>
         </form>
+        </div>
 
         <div class="card table-responsive">
             <table>

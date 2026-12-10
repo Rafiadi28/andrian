@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/config/database.php';
 require_once __DIR__ . '/includes/functions.php';
+require_once __DIR__ . '/includes/document_helper.php';
 require_once __DIR__ . '/helpers/credit_helper.php';
 
 if (!isLoggedIn()) {
@@ -143,6 +144,15 @@ $agunan_foto_all = [];
 $stmt = $pdo->prepare("SELECT * FROM agunan_foto WHERE id_pengajuan = ? ORDER BY created_at DESC");
 $stmt->execute([$id]);
 $agunan_foto_all = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+$dokumen_bundle = getPengajuanDokumenBundle(
+    $data,
+    $jaminan_tanah ?? [],
+    $jaminan_kendaraan ?? [],
+    $jaminan_emas ?? [],
+    $agunan_foto_all,
+    __DIR__
+);
 
 // ===== FETCH NERACA DATA =====
 $stmt_neraca = $pdo->prepare("SELECT * FROM analisa_neraca WHERE id_pengajuan = ?");
@@ -1187,6 +1197,84 @@ foreach ($signature_roles as $sig) {
                 break-inside: avoid;
             }
         }
+
+        /* ===== DOKUMEN & FOTO LAMPIRAN CETAK ===== */
+        .doc-print-category {
+            margin-bottom: 12px;
+            border: 1px solid var(--bw-line);
+            border-radius: 4px;
+            overflow: hidden;
+            page-break-inside: avoid;
+            break-inside: avoid;
+        }
+        .doc-print-cat-head {
+            background: #f0f5fc;
+            color: var(--bw-blue);
+            font-weight: 700;
+            font-size: 10.5px;
+            padding: 6px 10px;
+            border-bottom: 1px solid var(--bw-line);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .doc-print-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 8px;
+            padding: 8px;
+        }
+        .doc-print-item {
+            border: 1px solid #dbe4f0;
+            border-radius: 4px;
+            padding: 6px;
+            background: #fff;
+            text-align: center;
+            page-break-inside: avoid;
+            break-inside: avoid;
+        }
+        .doc-print-item img {
+            width: 100%;
+            height: 120px;
+            object-fit: cover;
+            border-radius: 3px;
+            display: block;
+            margin-bottom: 4px;
+            background: #f8fafc;
+        }
+        .doc-print-item-caption {
+            font-size: 9px;
+            color: var(--bw-text);
+            font-weight: 600;
+            word-break: break-word;
+            line-height: 1.3;
+        }
+        .doc-print-item-file {
+            font-size: 8px;
+            color: var(--bw-muted);
+            word-break: break-all;
+            margin-top: 2px;
+        }
+        .doc-print-pdf {
+            height: 84px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: #f8fafc;
+            border: 1px dashed #cbd5e1;
+            border-radius: 3px;
+            margin-bottom: 4px;
+            font-size: 10px;
+            font-weight: 700;
+            color: var(--bw-blue);
+        }
+        .doc-print-empty {
+            padding: 8px 10px;
+            font-size: 10px;
+            color: var(--bw-muted);
+            font-style: italic;
+        }
     </style>
 </head>
 <body>
@@ -1396,7 +1484,7 @@ foreach ($signature_roles as $sig) {
     <div class="footer-note">
         <div class="footer-row">
             <span>Dokumen ini dicetak secara otomatis oleh Sistem Informasi Pengajuan Kredit – Bank Wonosobo</span>
-            <span>Halaman 1 dari 3</span>
+            <span>Halaman 1 dari 4</span>
         </div>
     </div>
 </div>
@@ -1639,7 +1727,7 @@ foreach ($signature_roles as $sig) {
     <div class="footer-note">
         <div class="footer-row">
             <span>Dokumen ini dicetak secara otomatis oleh Sistem Informasi Pengajuan Kredit – Bank Wonosobo</span>
-            <span>Halaman 2 dari 3</span>
+            <span>Halaman 2 dari 4</span>
         </div>
     </div>
 </div>
@@ -1724,7 +1812,96 @@ foreach ($signature_roles as $sig) {
         <div>Dokumen ini dicetak secara otomatis oleh Sistem Informasi Pengajuan Kredit – Bank Wonosobo</div>
         <div class="footer-row">
             <span>Tanggal & Waktu Cetak: <?= $cetak_timestamp ?></span>
-            <span>Halaman 3 dari 3</span>
+            <span>Halaman 3 dari 4</span>
+        </div>
+        <div class="footer-warning">⚠ Dokumen Resmi - Harap Disimpan dengan Aman</div>
+    </div>
+</div>
+
+<!-- ============================================================ -->
+<!-- PAGE 4: LAMPIRAN FOTO & DOKUMEN PENDUKUNG                    -->
+<!-- ============================================================ -->
+<div class="print-page page-break" id="page4">
+    <div class="topmeta">
+        <div><?= date('d/m/y, H:i') ?></div>
+        <div><?= $pengajuan_label ?></div>
+    </div>
+
+    <div class="bank-header">
+        <div class="bank-logo">
+            <img src="logobawon.png" alt="Logo Bank Wonosobo" style="display:block; width:100%; height:100%; object-fit:contain;">
+        </div>
+        <div class="bank-text">
+            <div class="bank-name">PT BPR BANK WONOSOBO (PERSERODA)</div>
+            <div class="bank-addr">
+                Kantor Pusat: Jl. Ahmad Yani No. 160 Wonosobo 56311<br>
+                Telp: (0286) 321293 &nbsp;|&nbsp; Email: bprbankwonosobo@yahoo.co.id
+            </div>
+        </div>
+    </div>
+
+    <hr class="rule">
+
+    <div class="doc-info">
+        <div class="left">
+            <strong>Nomor:</strong> <?= $nomor_dokumen ?><br>
+            <strong>Debitur:</strong> <?= htmlspecialchars($nama_pemohon) ?> (ID #<?= (int) $id ?>)
+        </div>
+        <div class="right">Total Lampiran: <?= (int) ($dokumen_bundle['total_count'] ?? 0) ?> file</div>
+    </div>
+
+    <div class="doc-title">Lampiran Foto &amp; Dokumen Pendukung</div>
+
+    <div class="section-box">
+        <div class="section-head">VI. Dokumentasi Pengajuan, Agunan &amp; Usaha</div>
+        <?php
+        $printDocGroups = [
+            'pendukung_usaha' => '1. Data Pendukung Usaha & Pemohon (KTP/KK/SK/Neraca)',
+            'dokumen_jaminan' => '2. Dokumen Jaminan (Scan Sertifikat/BPKB/Polis)',
+            'foto_rumah_agunan' => '3. Foto Rumah & Agunan',
+            'foto_usaha' => '4. Foto Usaha',
+        ];
+        foreach ($printDocGroups as $grpKey => $grpTitle):
+            $grpItems = $dokumen_bundle[$grpKey] ?? [];
+        ?>
+            <div class="doc-print-category">
+                <div class="doc-print-cat-head">
+                    <span><?= htmlspecialchars($grpTitle) ?></span>
+                    <span><?= count($grpItems) ?> file</span>
+                </div>
+                <?php if (!empty($grpItems)): ?>
+                    <div class="doc-print-grid">
+                        <?php foreach ($grpItems as $docItem): ?>
+                            <div class="doc-print-item">
+                                <?php if (!empty($docItem['exists']) && !empty($docItem['is_image'])): ?>
+                                    <img src="<?= htmlspecialchars($docItem['url_rel']) ?>" alt="<?= htmlspecialchars($docItem['label']) ?>">
+                                <?php elseif (!empty($docItem['exists'])): ?>
+                                    <div class="doc-print-pdf">
+                                        <span>DOKUMEN <?= htmlspecialchars(strtoupper($docItem['ext'] ?: 'FILE')) ?></span>
+                                        <span style="font-size:8px; color:#15803d; margin-top:2px;">&#10003; Tersedia di arsip</span>
+                                    </div>
+                                <?php else: ?>
+                                    <div class="doc-print-pdf" style="background:#fef2f2; border-color:#fecaca; color:#b91c1c;">
+                                        <span>FILE TIDAK DITEMUKAN</span>
+                                    </div>
+                                <?php endif; ?>
+                                <div class="doc-print-item-caption"><?= htmlspecialchars($docItem['label']) ?></div>
+                                <div class="doc-print-item-file"><?= htmlspecialchars($docItem['filename']) ?></div>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                <?php else: ?>
+                    <div class="doc-print-empty">Tidak ada berkas yang diunggah pada kategori ini.</div>
+                <?php endif; ?>
+            </div>
+        <?php endforeach; ?>
+    </div>
+
+    <div class="footer-note">
+        <div>Dokumen ini dicetak secara otomatis oleh Sistem Informasi Pengajuan Kredit – Bank Wonosobo</div>
+        <div class="footer-row">
+            <span>Tanggal & Waktu Cetak: <?= $cetak_timestamp ?></span>
+            <span>Halaman 4 dari 4</span>
         </div>
         <div class="footer-warning">⚠ Dokumen Resmi - Harap Disimpan dengan Aman</div>
     </div>

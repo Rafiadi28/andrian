@@ -27,6 +27,8 @@ $role_labels = [
     'kadiv_bisnis' => 'Kepala Divisi Bisnis',
     'direktur_utama' => 'Direktur Utama'
 ];
+$page_title = 'Master Pejabat';
+$page_subtitle = 'Manajemen tanda tangan dan stempel pejabat bank';
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -34,49 +36,16 @@ $role_labels = [
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Master Pejabat - Manajemen Tanda Tangan & Stempel</title>
+    <link rel="stylesheet" href="../assets/style.css">
     <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-            background-color: #f5f7fa;
-            color: #333;
-        }
-
-        .container {
-            max-width: 1200px;
-            margin: 0 auto;
-            padding: 20px;
-        }
-
-        .header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 30px;
-            background: white;
-            padding: 20px;
-            border-radius: 8px;
-            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-        }
-
-        .header h1 {
-            font-size: 24px;
-            color: #1f2937;
-        }
-
         .btn-add {
-            padding: 10px 20px;
-            background-color: #10b981;
+            padding: 0.6rem 1.15rem;
+            background-color: #059669;
             color: white;
             border: none;
-            border-radius: 6px;
+            border-radius: 0.5rem;
             cursor: pointer;
-            font-size: 14px;
+            font-size: 0.9rem;
             font-weight: 600;
             transition: background-color 0.2s;
         }
@@ -389,17 +358,12 @@ $role_labels = [
     </style>
 </head>
 <body>
+    <?php include __DIR__ . '/../includes/navbar.php'; ?>
     <div class="container">
-        <div class="header">
-            <div>
-                <h1>📋 Master Pejabat</h1>
-                <p style="color: #6b7280; font-size: 14px; margin-top: 5px;">Manajemen tanda tangan dan stempel pejabat bank</p>
-            </div>
-            <div>
-                <a href="dashboard.php" style="text-decoration: none; padding: 10px 20px; background-color: #e5e7eb; color: #374151; border-radius: 6px; font-size: 14px; font-weight: 600; margin-right: 10px; transition: background-color 0.2s;">&larr; Kembali</a>
-                <button class="btn-add" onclick="openFormModal()">+ Tambah Pejabat</button>
-            </div>
-        </div>
+        <?php
+        $page_actions = '<a href="dashboard.php" class="btn btn-secondary">&larr; Kembali</a> <button type="button" class="btn btn-success" onclick="openFormModal()">+ Tambah Pejabat</button>';
+        include __DIR__ . '/../includes/page_header.inc.php';
+        ?>
 
         <?php if (empty($pejabat_list)): ?>
         <div class="table-responsive">

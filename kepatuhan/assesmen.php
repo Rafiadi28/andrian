@@ -12,6 +12,7 @@ $action = $_GET['action'] ?? 'list';
 <html lang="id">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Assesmen Kepatuhan</title>
     <link rel="stylesheet" href="../assets/style.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Outfit:wght@500;700&display=swap" rel="stylesheet">
@@ -155,17 +156,16 @@ $action = $_GET['action'] ?? 'list';
     </style>
 </head>
 <body>
-<?php include __DIR__ . '/../includes/navbar.php'; ?>
+<?php $page_title = 'Assesmen Kepatuhan'; $page_subtitle = 'Review dan penilaian aspek kepatuhan pengajuan kredit'; include __DIR__ . '/../includes/navbar.php'; ?>
 
 <div class="main-content">
     <div class="container">
         <?php if ($action === 'list'): ?>
-            <div class="header-action" style="margin-bottom: 2rem;">
-                <h1>Daftar Pengajuan untuk Assesmen Kepatuhan</h1>
-            </div>
+            <?php include __DIR__ . '/../includes/page_header.inc.php'; ?>
             
-            <div class="card p-4">
-                <table class="table table-striped" style="width: 100%; text-align: left; border-collapse: collapse;">
+            <div class="card">
+                <div class="table-responsive">
+                <table class="table-stack">
                     <thead>
                         <tr style="border-bottom: 2px solid #ddd;">
                             <th style="padding: 10px;">ID</th>
@@ -191,9 +191,10 @@ $action = $_GET['action'] ?? 'list';
                                 <a href="?action=form&id=<?= $row['id_pengajuan'] ?>" class="btn btn-sm btn-primary" style="padding: 6px 12px; border-radius: 4px; text-decoration: none;">Buka Assesmen</a>
                             </td>
                         </tr>
-                        <?php endwhile; ?>
-                    </tbody>
-                </table>
+                            <?php endwhile; ?>
+                        </tbody>
+                    </table>
+                </div>
             </div>
 
         <?php elseif ($action === 'form' && isset($_GET['id'])): 

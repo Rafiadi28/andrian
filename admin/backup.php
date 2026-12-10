@@ -177,13 +177,10 @@ if (isset($_GET['download'])) {
 </head>
 
 <body>
-    <?php include __DIR__ . '/../includes/navbar.php'; ?>
+    <?php $page_title = 'Backup Database'; $page_subtitle = 'Kelola cadangan data dan arsip database sistem'; include __DIR__ . '/../includes/navbar.php'; ?>
 
     <div class="container">
-        <div class="header-section">
-            <h2 class="page-title">Backup Database</h2>
-            <p>Kelola cadangan data sistem</p>
-        </div>
+        <?php include __DIR__ . '/../includes/page_header.inc.php'; ?>
 
         <?php if ($message): ?>
             <?php

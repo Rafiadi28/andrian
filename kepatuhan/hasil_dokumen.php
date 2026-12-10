@@ -153,14 +153,14 @@ $ext_icons = [
     </style>
 </head>
 <body>
-<?php include __DIR__ . '/../includes/navbar.php'; ?>
+<?php
+$page_title = 'Dokumen Kepatuhan';
+$page_subtitle = 'Dokumen & informasi yang dipublikasikan oleh Departemen Kepatuhan';
+include __DIR__ . '/../includes/navbar.php';
+?>
 
 <div class="container">
-    <?php
-    $page_title = 'Dokumen Kepatuhan';
-    $page_subtitle = 'Dokumen & informasi yang dipublikasikan oleh Departemen Kepatuhan';
-    include __DIR__ . '/../includes/page_header.inc.php';
-    ?>
+    <?php include __DIR__ . '/../includes/page_header.inc.php'; ?>
 
     <?php if ($current_role === 'kepatuhan' || $current_role === 'Superadmin'): ?>
     <div class="kep-notice">

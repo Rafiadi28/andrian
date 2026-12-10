@@ -196,13 +196,13 @@ if (isset($_GET['deleted'])) $success_msg = 'Dokumen berhasil dihapus.';
     </style>
 </head>
 <body>
-<?php include __DIR__ . '/../includes/navbar.php'; ?>
+<?php
+$page_title = 'Upload Dokumen Kepatuhan';
+$page_subtitle = 'Upload dokumen kepatuhan yang dapat dilihat oleh semua role';
+include __DIR__ . '/../includes/navbar.php';
+?>
 <div class="container">
-    <?php
-    $page_title = 'Upload Dokumen Kepatuhan';
-    $page_subtitle = 'Upload dokumen kepatuhan yang dapat dilihat oleh semua role';
-    include __DIR__ . '/../includes/page_header.inc.php';
-    ?>
+    <?php include __DIR__ . '/../includes/page_header.inc.php'; ?>
 
     <?php if ($success_msg): ?>
         <div class="alert alert-success">✅ <?= htmlspecialchars($success_msg) ?></div>

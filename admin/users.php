@@ -146,29 +146,19 @@ array_unshift($roles, 'Superadmin', 'kepatuhan');
 
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Manajemen Users - Admin</title>
     <link rel="stylesheet" href="../assets/style.css">
 </head>
 
 <body>
-    <?php include __DIR__ . '/../includes/navbar.php'; ?>
+    <?php $page_title = 'Manajemen Users & Status'; $page_subtitle = 'Kelola akun pengguna, role, dan ketersediaan pejabat'; include __DIR__ . '/../includes/navbar.php'; ?>
 
     <div class="container">
-        <div class="section-header" style="margin-bottom: 2rem; border-bottom: none;">
-            <h1>Manajemen Users & Status</h1>
-            <div class="button-group">
-                <button onclick="document.getElementById('modal-add').style.display='flex'" class="btn btn-primary"
-                    style="display:flex; align-items:center; gap:0.5rem;">
-                    <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"></path>
-                    </svg>
-                    Tambah User Baru
-                </button>
-                <button onclick="document.getElementById('modal-roles').style.display='flex'" class="btn btn-secondary">
-                    Kelola Role
-                </button>
-            </div>
-        </div>
+        <?php
+        $page_actions = '<button type="button" onclick="document.getElementById(\'modal-add\').style.display=\'flex\'" class="btn btn-primary">+ Tambah User Baru</button> <button type="button" onclick="document.getElementById(\'modal-roles\').style.display=\'flex\'" class="btn btn-secondary">Kelola Role</button>';
+        include __DIR__ . '/../includes/page_header.inc.php';
+        ?>
 
         <?php if (isset($success)): ?>
             <div class="alert alert-success">

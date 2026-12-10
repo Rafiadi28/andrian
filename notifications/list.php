@@ -228,15 +228,20 @@ try {
     </style>
 </head>
 <body>
-<?php require_once __DIR__ . '/../includes/navbar.php'; ?>
+<?php
+$page_title = 'Pusat Notifikasi';
+$page_subtitle = 'Pembaruan proses, revisi, dan status persetujuan kredit';
+require_once __DIR__ . '/../includes/navbar.php';
+?>
 
 <div class="container">
+<?php include __DIR__ . '/../includes/page_header.inc.php'; ?>
 <div class="notifikasi-container">
-    <div class="notifikasi-header">
-        <h1>📬 Pusat Notifikasi</h1>
-        <div class="notifikasi-actions">
-            <button onclick="location.href='?'">Refresh</button>
-            <button onclick="markAllRead()">Tandai Semua Sudah Dibaca</button>
+    <div class="notifikasi-header" style="flex-wrap:wrap; gap:0.75rem;">
+        <h2 style="margin:0; font-size:1.2rem; color:var(--primary);">Daftar Notifikasi</h2>
+        <div class="notifikasi-actions" style="flex-wrap:wrap;">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="location.href='?'">Refresh</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="markAllRead()">Tandai Semua Sudah Dibaca</button>
         </div>
     </div>
 

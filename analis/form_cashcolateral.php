@@ -51,16 +51,25 @@ body { font-family: 'Outfit', sans-serif; }
 .custom-form-group { display:flex; flex-direction:column; gap:.4rem; }
 .custom-form-group label { font-size:.88rem; font-weight:500; color:#374151; }
 .custom-form-group input,.custom-form-group select,.custom-form-group textarea { padding:.65rem .9rem; border:1px solid #d1d5db; border-radius:7px; font-size:.9rem; font-family:inherit; }
+@media (max-width: 768px) {
+  .form-area { padding: 1.15rem; }
+  .form-stepper { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 0.4rem; }
+  .form-stepper .nav-link-step { white-space: nowrap; flex-shrink: 0; }
+}
 </style>
 </head>
 <body>
-<?php include __DIR__ . '/../includes/navbar.php'; ?>
+<?php
+$page_title = 'Input Analisa Kredit (Cash Collateral)';
+$page_subtitle = $FORM_BANNER;
+include __DIR__ . '/../includes/navbar.php';
+?>
 
 <div class="container form-content">
+  <?php include __DIR__ . '/../includes/page_header.inc.php'; ?>
   <div style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;">
     <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;">
       <button type="button" class="btn btn-secondary" onclick="if (document.referrer) { history.back(); } else { window.location.href = 'dashboard.php'; }">← Kembali</button>
-      <h2 style="margin:0;">Input Analisa Kredit</h2>
     </div>
     <a href="riwayat.php" class="btn btn-secondary">Lihat Riwayat</a>
   </div>

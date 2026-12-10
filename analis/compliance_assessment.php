@@ -21,6 +21,7 @@ $action = $_GET['action'] ?? 'list';
 <html lang="id">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Penilaian Kepatuhan - Analis</title>
     <link rel="stylesheet" href="../assets/style.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Outfit:wght@500;700&display=swap" rel="stylesheet">
@@ -222,23 +223,24 @@ $action = $_GET['action'] ?? 'list';
     </style>
 </head>
 <body>
-    <?php include __DIR__ . '/../includes/navbar.php'; ?>
+    <?php $page_title = 'Penilaian Kepatuhan'; $page_subtitle = 'Buat dan kelola penilaian kepatuhan awal pengajuan Anda'; include __DIR__ . '/../includes/navbar.php'; ?>
 
     <div class="main-content">
         <div class="container">
 
             <?php if ($action === 'list'): ?>
-                <div class="header-action">
-                    <h1>Penilaian Kepatuhan - Daftar Pengajuan</h1>
+                <?php include __DIR__ . '/../includes/page_header.inc.php'; ?>
+
+                <div class="alert alert-info">
+                    <div>
+                        <strong>Informasi:</strong> Halaman ini memungkinkan Anda membuat penilaian kepatuhan awal untuk pengajuan yang sudah Anda kerjakan. 
+                        Penilaian Anda akan di-review dan finalisasi oleh departemen kepatuhan.
+                    </div>
                 </div>
 
-                <div class="info-box">
-                    <strong>Informasi:</strong> Halaman ini memungkinkan Anda membuat penilaian kepatuhan awal untuk pengajuan yang sudah Anda kerjakan. 
-                    Penilaian Anda akan di-review dan finalisasi oleh departemen kepatuhan.
-                </div>
-
-                <div style="background: #fff; padding: 1.5rem; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
-                    <table class="table">
+                <div class="card">
+                    <div class="table-responsive">
+                    <table class="table-stack">
                         <thead>
                             <tr>
                                 <th style="width: 80px;">ID</th>

@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/includes/functions.php';
+require_once __DIR__ . '/includes/document_helper.php';
 require_once __DIR__ . '/helpers/credit_helper.php';
 require_once __DIR__ . '/helpers/repayment_override.php';
 
@@ -143,16 +144,23 @@ $timeline = $stmt->fetchAll();
 
 <head>
     <meta charset="UTF-8">
-    <title>Detail Pengajuan Kredit</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Detail Pengajuan Kredit - Bank Wonosobo</title>
     <link rel="stylesheet" href="assets/style.css">
     <script>window.__CSRF_TOKEN__ = <?= json_encode(generateCsrfToken(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
 </head>
 
 <body>
-    <?php include __DIR__ . '/includes/navbar.php'; ?>
+    <?php
+    $page_title = 'Detail Pengajuan Kredit';
+    $page_subtitle = 'Debitur: ' . ($data['nama_debitur'] ?? '-') . ' (ID #' . (int) ($data['id_pengajuan'] ?? 0) . ')';
+    $page_actions = '<a href="javascript:history.back()" class="btn btn-secondary btn-sm">&larr; Kembali</a> '
+        . '<a href="print.php?id=' . (int) $data['id_pengajuan'] . '&from=detail" class="btn btn-success btn-sm" target="_blank">Cetak / PDF</a>';
+    include __DIR__ . '/includes/navbar.php';
+    ?>
 
     <div class="container">
-        <a href="javascript:history.back()" class="btn btn-secondary" style="margin-bottom: 1rem;">&larr; Kembali</a>
+        <?php include __DIR__ . '/includes/page_header.inc.php'; ?>
 
         <?php if (!$can_edit): ?>
         <div class="alert alert-info" style="background: #E0E7FF; border: 1px solid #4F46E5; color: #4338CA; padding: 1rem; border-radius: 0.5rem; margin-bottom: 1.5rem;">
@@ -1095,85 +1103,87 @@ $timeline = $stmt->fetchAll();
             </div>
             <?php endif; ?>
 
-            <div
-                style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-top: 1rem;">
-                <!-- Data Pendukung & KTP -->
-                <div class="card" style="padding: 1rem;">
-                    <strong style="display:block; margin-bottom:0.5rem;">Data Pendukung Usaha (KTP/SK/Dll)</strong>
-                    <?php if (!empty($data['file_pendukung'])): ?>
-                        <?php 
-                        $files = explode('|', $data['file_pendukung']);
-                        foreach($files as $file): 
-                            $f = trim($file);
-                            if(empty($f)) continue;
-                            $ext = strtolower(pathinfo($f, PATHINFO_EXTENSION));
-                        ?>
-                            <?php if (in_array($ext, ['jpg','jpeg','png','webp'])): ?>
-                                <img src="assets/uploads/<?= htmlspecialchars($f) ?>" style="width:100%; height:150px; object-fit:cover; border-radius:0.5rem; margin-top:0.5rem;">
-                            <?php endif; ?>
-                            <a href="assets/uploads/<?= htmlspecialchars($f) ?>" target="_blank" class="btn btn-secondary" style="font-size:0.8rem; display:block; text-align:center; margin-top:0.5rem; margin-bottom:1rem;">Lihat Dokumen</a>
-                        <?php endforeach; ?>
-                    <?php else: ?>
-                        <span class="text-muted" style="font-size:0.8rem;">Tidak ada dokumen pendukung.</span>
-                    <?php endif; ?>
+            <?php
+            $dokumenBundle = getPengajuanDokumenBundle(
+                $data,
+                $jaminan_tanah ?? [],
+                $jaminan_kendaraan ?? [],
+                $jaminan_emas ?? [],
+                $agunan_foto_all ?? [],
+                __DIR__
+            );
+            $docCategoryMeta = [
+                'pendukung_usaha' => ['title' => 'Data Pendukung Usaha (KTP/SK/Dll)', 'empty' => 'Tidak ada dokumen pendukung usaha.'],
+                'dokumen_jaminan' => ['title' => 'Dokumen Jaminan (Scan)', 'empty' => 'Tidak ada dokumen scan jaminan.'],
+                'foto_rumah_agunan' => ['title' => 'Foto Rumah / Agunan', 'empty' => 'Tidak ada foto rumah/agunan.'],
+                'foto_usaha' => ['title' => 'Foto Usaha', 'empty' => 'Tidak ada foto usaha.'],
+            ];
+            ?>
+            <?php if (($dokumenBundle['missing_count'] ?? 0) > 0): ?>
+                <div class="alert alert-warning" style="margin-top: 0.75rem;">
+                    <span>⚠️</span>
+                    <div><strong>Perhatian:</strong> Terdapat <?= (int) $dokumenBundle['missing_count'] ?> referensi file dokumen yang tidak ditemukan fisiknya di folder server.</div>
                 </div>
+            <?php endif; ?>
 
-                <!-- Dokumen Pendukung Lain (Opsional) -->
-                <?php if (!empty($data['foto_data_pendukung'])): ?>
-                <div class="card" style="padding: 1rem;">
-                    <strong style="display:block; margin-bottom:0.5rem;">Dokumen Agunan/Lainnya</strong>
-                    <?php 
-                    $fdocs = explode('|', $data['foto_data_pendukung']);
-                    foreach($fdocs as $doc):
-                        $d = trim($doc);
-                        if(empty($d)) continue;
-                        $ext = strtolower(pathinfo($d, PATHINFO_EXTENSION));
-                    ?>
-                        <?php if (in_array($ext, ['jpg','jpeg','png','webp'])): ?>
-                            <img src="assets/uploads/<?= htmlspecialchars($d) ?>" style="width:100%; height:150px; object-fit:cover; border-radius:0.5rem; margin-top:0.5rem;">
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; margin-top: 1rem;">
+                <?php foreach ($docCategoryMeta as $catKey => $catMeta):
+                    $catItems = $dokumenBundle[$catKey] ?? [];
+                ?>
+                    <div class="card" style="padding: 1rem; margin-bottom: 0;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; margin-bottom:0.75rem; border-bottom:1px solid var(--border); padding-bottom:0.5rem;">
+                            <strong style="font-size:0.9rem;"><?= htmlspecialchars($catMeta['title']) ?></strong>
+                            <span class="badge <?= !empty($catItems) ? 'badge-success' : 'badge-secondary' ?>"><?= count($catItems) ?> file</span>
+                        </div>
+
+                        <?php if (!empty($catItems)): ?>
+                            <div class="doc-grid-gallery">
+                                <?php foreach ($catItems as $item):
+                                    $itemUrl = $item['url_rel'] ?? '';
+                                    $itemLabel = $item['label'] ?? $item['filename'];
+                                    $itemExists = !empty($item['exists']);
+                                ?>
+                                    <div class="doc-card-item">
+                                        <?php if ($itemExists && !empty($item['is_image'])): ?>
+                                            <img src="<?= htmlspecialchars($itemUrl) ?>"
+                                                 alt="<?= htmlspecialchars($itemLabel) ?>"
+                                                 class="doc-thumb"
+                                                 onclick="openLightbox(<?= htmlspecialchars(json_encode($itemUrl), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode($itemLabel . ' (' . $item['filename'] . ')'), ENT_QUOTES, 'UTF-8') ?>)">
+                                            <div class="doc-meta">
+                                                <div class="doc-label" title="<?= htmlspecialchars($item['filename']) ?>"><?= htmlspecialchars($itemLabel) ?></div>
+                                                <div class="doc-actions">
+                                                    <a href="<?= htmlspecialchars($itemUrl) ?>" target="_blank" class="btn btn-secondary btn-sm">Buka File</a>
+                                                </div>
+                                            </div>
+                                        <?php elseif ($itemExists): ?>
+                                            <div class="doc-pdf-box">
+                                                <span style="font-size:1.5rem;">📄</span>
+                                                <span style="font-size:0.75rem; font-weight:700; text-transform:uppercase; color:var(--primary);"><?= htmlspecialchars($item['ext'] ?: 'FILE') ?></span>
+                                            </div>
+                                            <div class="doc-meta">
+                                                <div class="doc-label" title="<?= htmlspecialchars($item['filename']) ?>"><?= htmlspecialchars($itemLabel) ?></div>
+                                                <div class="doc-actions">
+                                                    <a href="<?= htmlspecialchars($itemUrl) ?>" target="_blank" class="btn btn-primary btn-sm">Lihat Dokumen</a>
+                                                </div>
+                                            </div>
+                                        <?php else: ?>
+                                            <div class="doc-pdf-box" style="background:#FEF2F2; color:#991B1B;">
+                                                <span style="font-size:1.25rem;">⚠️</span>
+                                                <span style="font-size:0.72rem; font-weight:600;">File tidak ditemukan</span>
+                                            </div>
+                                            <div class="doc-meta">
+                                                <div class="doc-label"><?= htmlspecialchars($itemLabel) ?></div>
+                                                <small class="text-danger" style="font-size:0.72rem; word-break:break-all;"><?= htmlspecialchars($item['filename']) ?></small>
+                                            </div>
+                                        <?php endif; ?>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php else: ?>
+                            <p class="text-muted" style="font-size:0.82rem; margin:0;"><?= htmlspecialchars($catMeta['empty']) ?></p>
                         <?php endif; ?>
-                        <a href="assets/uploads/<?= htmlspecialchars($d) ?>" target="_blank" class="btn btn-secondary" style="font-size:0.8rem; display:block; text-align:center; margin-top:0.5rem; margin-bottom:1rem;">Lihat Laporan/Dokumen</a>
-                    <?php endforeach; ?>
-                </div>
-                <?php endif; ?>
-
-                <!-- Jaminan (Scan) -->
-                <div class="card" style="padding: 1rem;">
-                    <strong style="display:block; margin-bottom:0.5rem;">Dokumen Jaminan (Scan)</strong>
-                    <?php if (!empty($data['file_jaminan'])): ?>
-                        <?php foreach (explode('|', $data['file_jaminan']) as $fj): if(empty(trim($fj))) continue; ?>
-                            <a href="assets/uploads/<?= htmlspecialchars(trim($fj)) ?>" target="_blank" class="btn btn-secondary" style="font-size:0.8rem; display:block; margin-bottom:0.5rem;">Lihat Dokumen</a>
-                        <?php endforeach; ?>
-                    <?php else: ?>
-                        <span class="text-danger" style="font-size:0.8rem;">Tidak ada</span>
-                    <?php endif; ?>
-                </div>
-
-                <!-- Foto Rumah -->
-                <div class="card" style="padding: 1rem;">
-                    <strong style="display:block; margin-bottom:0.5rem;">Foto Rumah / Agunan</strong>
-                    <?php if (!empty($data['foto_rumah'])): ?>
-                        <?php foreach (explode('|', $data['foto_rumah']) as $fr): if(empty(trim($fr))) continue; ?>
-                            <img src="assets/uploads/<?= htmlspecialchars(trim($fr)) ?>" style="width:100%; height:150px; object-fit:cover; border-radius:0.5rem; margin-top:0.5rem;">
-                            <a href="assets/uploads/<?= htmlspecialchars(trim($fr)) ?>" target="_blank" class="text-primary" style="font-size:0.8rem; display:block; text-align:center; margin-bottom:1rem;">Lihat Full Size</a>
-                        <?php endforeach; ?>
-                    <?php else: ?>
-                        <span class="text-danger" style="font-size:0.8rem;">Tidak ada</span>
-                    <?php endif; ?>
-                </div>
-
-                <!-- Foto Usaha -->
-                <div class="card" style="padding: 1rem;">
-                    <strong style="display:block; margin-bottom:0.5rem;">Foto Usaha</strong>
-                    <?php if (!empty($data['foto_usaha'])): ?>
-                        <?php foreach (explode('|', $data['foto_usaha']) as $fu): if(empty(trim($fu))) continue; ?>
-                            <img src="assets/uploads/<?= htmlspecialchars(trim($fu)) ?>" style="width:100%; height:150px; object-fit:cover; border-radius:0.5rem; margin-top:0.5rem;">
-                            <a href="assets/uploads/<?= htmlspecialchars(trim($fu)) ?>" target="_blank" class="text-primary" style="font-size:0.8rem; display:block; text-align:center; margin-bottom:1rem;">Lihat Full Size</a>
-                        <?php endforeach; ?>
-                    <?php else: ?>
-                        <span class="text-danger" style="font-size:0.8rem;">Tidak ada</span>
-                    <?php endif; ?>
-                </div>
+                    </div>
+                <?php endforeach; ?>
 
                 <!-- Multiple Agunan Foto (NEW) -->
                 <div class="card" style="padding: 1rem; grid-column: 1 / -1;">
@@ -1213,22 +1223,35 @@ $timeline = $stmt->fetchAll();
 
                     <!-- Foto Grid -->
                     <?php if (!empty($agunan_foto_all)): ?>
-                    <div style="display:grid; grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); gap:1rem;">
-                        <?php foreach ($agunan_foto_all as $foto): ?>
-                        <div id="foto_<?= $foto['id'] ?>" style="position:relative; border-radius:8px; overflow:hidden; background:#f1f5f9; aspect-ratio:1;">
-                            <img src="assets/uploads/<?= htmlspecialchars($foto['nama_file']) ?>" 
+                    <div style="display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:1rem;">
+                        <?php foreach ($agunan_foto_all as $foto):
+                            $resolvedFoto = resolveUploadFileEntry((string) ($foto['nama_file'] ?? ''), (string) ($foto['agunan_desc'] ?? 'Foto Agunan'), __DIR__);
+                            $fotoUrl = $resolvedFoto ? $resolvedFoto['url_rel'] : ('assets/uploads/' . ltrim((string) ($foto['nama_file'] ?? ''), '/'));
+                            $fotoExists = $resolvedFoto ? !empty($resolvedFoto['exists']) : false;
+                        ?>
+                        <div id="foto_<?= $foto['id'] ?>" style="position:relative; border-radius:8px; overflow:hidden; background:#f1f5f9; aspect-ratio:1; border:1px solid var(--border);">
+                            <?php if ($fotoExists): ?>
+                            <img src="<?= htmlspecialchars($fotoUrl) ?>" 
                                  style="width:100%; height:100%; object-fit:cover; cursor:pointer;"
-                                 onclick="openLightbox('assets/uploads/<?= htmlspecialchars($foto['nama_file']) ?>', '<?= htmlspecialchars($foto['agunan_desc'] ?? '') ?>')">
+                                 onclick="openLightbox(<?= htmlspecialchars(json_encode($fotoUrl), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode($foto['agunan_desc'] ?? ''), ENT_QUOTES, 'UTF-8') ?>)">
+                            <?php else: ?>
+                            <div style="width:100%; height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:0.5rem; text-align:center; background:#FEF2F2; color:#991B1B; font-size:0.75rem;">
+                                <span>⚠️</span>
+                                <span>File hilang</span>
+                            </div>
+                            <?php endif; ?>
                             
                             <!-- Overlay dengan tombol hapus -->
                             <div style="position:absolute; top:0; left:0; right:0; bottom:0; background:rgba(0,0,0,0); transition:background 0.2s; display:flex; align-items:center; justify-content:center; gap:0.25rem;" 
                                  class="img-overlay" 
                                  onmouseover="this.style.background='rgba(0,0,0,0.6)'; this.querySelectorAll('button').forEach(b => b.style.display='block')" 
                                  onmouseout="this.style.background='rgba(0,0,0,0)'; this.querySelectorAll('button').forEach(b => b.style.display='none')">
-                                <button type="button" onclick="openLightbox('assets/uploads/<?= htmlspecialchars($foto['nama_file']) ?>', '<?= htmlspecialchars($foto['agunan_desc'] ?? '') ?>')" 
+                                <?php if ($fotoExists): ?>
+                                <button type="button" onclick="openLightbox(<?= htmlspecialchars(json_encode($fotoUrl), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode($foto['agunan_desc'] ?? ''), ENT_QUOTES, 'UTF-8') ?>)" 
                                         style="background:#2563eb; color:#fff; border:none; padding:0.4rem 0.6rem; border-radius:4px; font-weight:bold; cursor:pointer; font-size:0.7rem; display:none;">
                                     👁 View
                                 </button>
+                                <?php endif; ?>
                                 <?php if ($can_edit): ?>
                                 <button type="button" onclick="hapusAgunanFoto(<?= $foto['id'] ?>)" 
                                         style="background:#dc2626; color:#fff; border:none; padding:0.4rem 0.6rem; border-radius:4px; font-weight:bold; cursor:pointer; font-size:0.7rem; display:none;">

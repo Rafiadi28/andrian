@@ -397,8 +397,12 @@ try {
                     $params[] = $jenis_pekerjaan_post;
 
                     if ($file_pendukung) {
+                        $stmtOldFp = $pdo->prepare("SELECT file_pendukung FROM pengajuan_kredit WHERE id_pengajuan=?");
+                        $stmtOldFp->execute([$id_pengajuan]);
+                        $oldFp = trim((string) ($stmtOldFp->fetchColumn() ?? ''));
+                        $mergedFp = $oldFp !== '' ? ($oldFp . '|' . $file_pendukung) : $file_pendukung;
                         $sql .= ", file_pendukung=?";
-                        $params[] = $file_pendukung;
+                        $params[] = $mergedFp;
                     }
 
                     $sql .= " WHERE id_pengajuan=?";
@@ -1577,49 +1581,61 @@ try {
                     $pdo->prepare("DELETE FROM jaminan_emas WHERE id_jaminan=?")->execute([$del_id]);
                 }
 
-                // Handle per-agunan file uploads safely
-                $fileFields = ['file_jaminan', 'foto_rumah', 'file_pendukung'];
-                foreach ($fileFields as $field) {
+                // Handle per-agunan file uploads safely (selalu simpan ke assets/uploads/ & pertahankan file lama)
+                $uploadDir = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'assets' . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR;
+                if (!is_dir($uploadDir)) {
+                    mkdir($uploadDir, 0755, true);
+                }
+
+                $fieldToColumn = [
+                    'file_jaminan' => 'file_jaminan',
+                    'foto_rumah' => 'foto_rumah',
+                    'file_pendukung' => 'file_pendukung',
+                ];
+                foreach ($fieldToColumn as $field => $colName) {
+                    $savedFiles = [];
                     if (isset($_FILES[$field]) && is_array($_FILES[$field]['name'])) {
-                        // Multi-file array upload — but these are informational only, stored on pengajuan_kredit
-                        // Take the first valid file for the pengajuan_kredit record
                         for ($fi = 0; $fi < count($_FILES[$field]['name']); $fi++) {
                             if (isset($_FILES[$field]['error'][$fi]) && $_FILES[$field]['error'][$fi] == UPLOAD_ERR_OK) {
                                 $ext = strtolower(pathinfo($_FILES[$field]['name'][$fi], PATHINFO_EXTENSION));
                                 $allowed = ['jpg', 'jpeg', 'png', 'gif', 'pdf', 'webp'];
-                                if (in_array($ext, $allowed)) {
+                                if (in_array($ext, $allowed, true)) {
                                     $mimeErr = bankKreditVerifyUploadMime($_FILES[$field]['tmp_name'][$fi], $_FILES[$field]['name'][$fi]);
                                     if ($mimeErr !== null) {
                                         echo json_encode(['success' => false, 'message' => $mimeErr]);
                                         exit;
                                     }
                                     $newFileName = uniqid($field . '_') . '.' . $ext;
-                                    move_uploaded_file($_FILES[$field]['tmp_name'][$fi], $uploadDir . $newFileName);
-                                    // Store first valid file in pengajuan_kredit
-                                    $colName = ($field === 'foto_rumah') ? 'foto_rumah' : 'file_jaminan';
-                                    $pdo->prepare("UPDATE pengajuan_kredit SET {$colName}=? WHERE id_pengajuan=? AND " . ANALIS_DRAFT_LIKE)
-                                        ->execute([$newFileName, $id_pengajuan]);
-                                    break; // only first valid file
+                                    if (move_uploaded_file($_FILES[$field]['tmp_name'][$fi], $uploadDir . $newFileName)) {
+                                        $savedFiles[] = $newFileName;
+                                    }
                                 }
                             }
                         }
-                    }
-                    elseif (isset($_FILES[$field]) && $_FILES[$field]['error'] == UPLOAD_ERR_OK) {
-                        // Single file upload (backward compatibility)
+                    } elseif (isset($_FILES[$field]) && $_FILES[$field]['error'] == UPLOAD_ERR_OK) {
                         $ext = strtolower(pathinfo($_FILES[$field]['name'], PATHINFO_EXTENSION));
                         $allowed = ['jpg', 'jpeg', 'png', 'gif', 'pdf', 'webp'];
-                        if (in_array($ext, $allowed)) {
+                        if (in_array($ext, $allowed, true)) {
                             $mimeErr = bankKreditVerifyUploadMime($_FILES[$field]['tmp_name'], $_FILES[$field]['name']);
                             if ($mimeErr !== null) {
                                 echo json_encode(['success' => false, 'message' => $mimeErr]);
                                 exit;
                             }
                             $newFileName = uniqid($field . '_') . '.' . $ext;
-                            move_uploaded_file($_FILES[$field]['tmp_name'], $uploadDir . $newFileName);
-                            $colName = ($field === 'foto_rumah') ? 'foto_rumah' : 'file_jaminan';
-                            $pdo->prepare("UPDATE pengajuan_kredit SET {$colName}=? WHERE id_pengajuan=? AND " . ANALIS_DRAFT_LIKE)
-                                ->execute([$newFileName, $id_pengajuan]);
+                            if (move_uploaded_file($_FILES[$field]['tmp_name'], $uploadDir . $newFileName)) {
+                                $savedFiles[] = $newFileName;
+                            }
                         }
+                    }
+
+                    if (!empty($savedFiles)) {
+                        $stmtOldCol = $pdo->prepare("SELECT `{$colName}` FROM pengajuan_kredit WHERE id_pengajuan=?");
+                        $stmtOldCol->execute([$id_pengajuan]);
+                        $existingVal = trim((string) ($stmtOldCol->fetchColumn() ?? ''));
+                        $allFiles = $existingVal !== '' ? array_filter(array_map('trim', explode('|', $existingVal))) : [];
+                        $allFiles = array_values(array_unique(array_merge($allFiles, $savedFiles)));
+                        $pdo->prepare("UPDATE pengajuan_kredit SET `{$colName}`=? WHERE id_pengajuan=? AND " . ANALIS_DRAFT_LIKE)
+                            ->execute([implode('|', $allFiles), $id_pengajuan]);
                     }
                 }
 

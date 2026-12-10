@@ -236,6 +236,21 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
             flex-wrap: wrap;
             gap: 0.5rem;
         }
+        @media (max-width: 768px) {
+            .form-area {
+                padding: 1.15rem;
+            }
+            .form-stepper {
+                flex-wrap: nowrap;
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                padding-bottom: 0.4rem;
+            }
+            .form-stepper .nav-link-step {
+                white-space: nowrap;
+                flex-shrink: 0;
+            }
+        }
 
         .form-stepper .nav-link-step {
             text-decoration: none;
@@ -887,13 +902,17 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
 </head>
 
 <body>
-    <?php include __DIR__ . '/../includes/navbar.php'; ?>
+    <?php
+    $page_title = 'Input Analisa Kredit';
+    $page_subtitle = $FORM_BANNER !== '' ? $FORM_BANNER : 'Formulir data pemohon, usaha/pendapatan, neraca, agunan, dan 5C';
+    include __DIR__ . '/../includes/navbar.php';
+    ?>
 
     <div class="container form-content">
+        <?php include __DIR__ . '/../includes/page_header.inc.php'; ?>
         <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; flex-wrap:wrap;">
             <div style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap;">
                 <button type="button" class="btn btn-secondary" onclick="if (document.referrer) { history.back(); } else { window.location.href = 'dashboard.php'; }">← Kembali</button>
-                <h2 style="margin:0;">Input Analisa Kredit</h2>
             </div>
             <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
                 <a href="import_excel.php" class="btn" style="background:#1b365d;color:#ffffff;display:inline-flex;align-items:center;gap:0.4rem;font-weight:600;">

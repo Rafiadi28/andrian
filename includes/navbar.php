@@ -56,48 +56,74 @@ $ico_building    = navSvgIcon('M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2
 $ico_exclamation = navSvgIcon('M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z');
 $ico_star        = navSvgIcon('M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z');
 $ico_edit        = navSvgIcon('M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z');
+
+/* ── Active Route Helper ── */
+$navScriptName = str_replace('\\', '/', (string) ($_SERVER['SCRIPT_NAME'] ?? ''));
+$navBaseFile   = basename($navScriptName);
+$navViewParam  = (string) ($_GET['view'] ?? '');
+$navActionParam = (string) ($_GET['action'] ?? '');
+
+$isNavActive = static function (string $filePattern, ?string $reqView = null, ?string $reqAction = null) use ($navScriptName, $navBaseFile, $navViewParam, $navActionParam): string {
+    $matchFile = (strpos($filePattern, '/') !== false)
+        ? (strpos($navScriptName, $filePattern) !== false)
+        : ($navBaseFile === $filePattern);
+    if (!$matchFile) {
+        return '';
+    }
+    if ($reqView !== null && $navViewParam !== $reqView) {
+        return '';
+    }
+    if ($reqView === null && $navBaseFile === 'riwayat.php' && $navViewParam === 'status' && strpos($filePattern, 'riwayat.php') !== false) {
+        return '';
+    }
+    if ($reqAction !== null && $navActionParam !== $reqAction) {
+        return '';
+    }
+    return 'active';
+};
+$isAdminMasterOpen = in_array($navBaseFile, ['master_pejabat.php', 'master_parameter_repayment.php', 'repayment_parameter_audit_log.php'], true);
+$isAdminSystemOpen = in_array($navBaseFile, ['logs.php', 'audit_repayment_analisa.php', 'backup.php'], true);
+$isKepDocOpen      = in_array($navBaseFile, ['upload_dokumen.php', 'hasil_dokumen.php'], true) && $current_role === 'kepatuhan';
 ?>
 <div class="sidebar-overlay" onclick="toggleSidebar()"></div>
 
 <!-- Mobile Toggle Button (Visible only on mobile via CSS) -->
-<button class="sidebar-toggle" onclick="toggleSidebar()">
-    <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+<button class="sidebar-toggle" onclick="toggleSidebar()" aria-label="Buka menu navigasi">
+    <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
         <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"></path>
     </svg>
 </button>
 
-<div class="sidebar" id="sidebar">
+<aside class="sidebar" id="sidebar" aria-label="Navigasi Utama">
     <div class="sidebar-header">
-        <h2>Bank Wonosobo</h2>
-        <!-- Badge with Glass effect -->
-        <span class="badge badge-glass">
-            <?= htmlspecialchars($role_display) ?>
-        </span>
+        <div class="sidebar-brand-row">
+            <div class="sidebar-logo-crest" aria-hidden="true">
+                <img src="<?= BASE_URL ?>/logobawon.png" alt="Logo" onerror="this.style.display='none';this.parentElement.textContent='BW';">
+            </div>
+            <div class="sidebar-brand-text">
+                <h2>Bank Wonosobo</h2>
+                <span class="badge badge-glass"><?= htmlspecialchars($role_display) ?></span>
+            </div>
+        </div>
     </div>
 
-    <div class="nav-links">
+    <nav class="nav-links">
         <?php if ($current_role == 'analis'): ?>
-            <!-- ═══════════════════════════════════════════════
-                 ANALIS KREDIT
-                 ═══════════════════════════════════════════════ -->
-            <a href="<?= BASE_URL ?>/analis/dashboard.php">
-                <?= $ico_dashboard ?> Dashboard
+            <div class="nav-group-label">Menu Utama</div>
+            <a href="<?= BASE_URL ?>/analis/dashboard.php" class="<?= $isNavActive('/analis/dashboard.php') ?>" title="Dashboard">
+                <?= $ico_dashboard ?> <span class="nav-text">Dashboard</span>
             </a>
 
-            <!-- Dropdown: Input Pengajuan -->
+            <div class="nav-group-label">Analisis &amp; Input Kredit</div>
             <?php
-            $is_input_page = basename($_SERVER['PHP_SELF']) == 'input.php';
+            $is_input_page = in_array($navBaseFile, ['input.php', 'edit.php', 'pilih_jenis_pekerjaan.php', 'input_agunan.php'], true);
             $open_class = $is_input_page ? 'open' : '';
             ?>
             <div class="nav-item-dropdown <?= $open_class ?>">
-                <a href="#" class="dropdown-toggle <?= $open_class ?>" onclick="toggleSubmenu(event, 'submenu-input')">
-                    <?= $ico_input ?> Input Pengajuan
+                <a href="#" class="dropdown-toggle <?= $open_class ?> <?= $is_input_page ? 'active' : '' ?>" onclick="toggleSubmenu(event, 'submenu-input')" title="Input Pengajuan">
+                    <?= $ico_input ?> <span class="nav-text">Input Pengajuan</span>
                 </a>
             </div>
-
-            <a href="<?= BASE_URL ?>/analis/import_excel.php" class="<?= basename($_SERVER['PHP_SELF']) == 'import_excel.php' ? 'active' : '' ?>">
-                <?= $ico_doc ?> Import Excel Analisis
-            </a>
             <?php
             $analisNavQ = isset($ANALIS_INPUT_NAV_QUERY) ? $ANALIS_INPUT_NAV_QUERY : '';
             $pegawaiInputNav = isset($jenis_pekerjaan) && in_array($jenis_pekerjaan, ['pppk', 'perangkat_desa'], true);
@@ -113,199 +139,197 @@ $ico_edit        = navSvgIcon('M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-
                 <?php if (!$pegawaiInputNav): ?>
                 <a href="<?= BASE_URL ?>/analis/input.php<?= htmlspecialchars($analisNavQ, ENT_QUOTES, 'UTF-8') ?>#tab-agunan" class="nav-link-step"
                     data-target="tab-agunan">Agunan</a>
-                <?php endif; ?>
-                <?php if (!$pegawaiInputNav): ?>
                 <a href="<?= BASE_URL ?>/analis/input.php<?= htmlspecialchars($analisNavQ, ENT_QUOTES, 'UTF-8') ?>#tab-neraca" class="nav-link-step"
-                    data-target="tab-neraca">Analisa Jaminan</a>
+                    data-target="tab-neraca">Neraca</a>
                 <?php endif; ?>
                 <a href="<?= BASE_URL ?>/analis/input.php<?= htmlspecialchars($analisNavQ, ENT_QUOTES, 'UTF-8') ?>#tab-6c" class="nav-link-step" data-target="tab-6c">Analisa 6C</a>
                 <a href="<?= BASE_URL ?>/analis/input.php<?= htmlspecialchars($analisNavQ, ENT_QUOTES, 'UTF-8') ?>#tab-scoring" class="nav-link-step"
                     data-target="tab-scoring">Kesimpulan</a>
             </div>
 
-            <a href="<?= BASE_URL ?>/analis/riwayat.php">
-                <?= $ico_edit ?> Revisi Pengajuan
+            <a href="<?= BASE_URL ?>/analis/import_excel.php" class="<?= $isNavActive('/analis/import_excel.php') ?>" title="Import Excel Analisis">
+                <?= $ico_doc ?> <span class="nav-text">Import Excel Analisis</span>
             </a>
 
-            <a href="<?= BASE_URL ?>/analis/riwayat.php?view=status">
-                <?= $ico_history ?> Status Pengajuan
+            <div class="nav-group-label">Monitoring &amp; Revisi</div>
+            <a href="<?= BASE_URL ?>/analis/riwayat.php" class="<?= $isNavActive('/analis/riwayat.php') ?>" title="Revisi &amp; Daftar Pengajuan">
+                <?= $ico_edit ?> <span class="nav-text">Revisi Pengajuan</span>
             </a>
-
+            <a href="<?= BASE_URL ?>/analis/riwayat.php?view=status" class="<?= $isNavActive('/analis/riwayat.php', 'status') ?>" title="Status Pengajuan">
+                <?= $ico_history ?> <span class="nav-text">Status Pengajuan</span>
+            </a>
+            <a href="<?= BASE_URL ?>/analis/compliance_assessment.php" class="<?= $isNavActive('/analis/compliance_assessment.php') ?>" title="Penilaian Kepatuhan">
+                <?= $ico_clipboard ?> <span class="nav-text">Penilaian Kepatuhan</span>
+            </a>
             <?php include __DIR__ . '/navbar_repayment_link.php'; ?>
 
         <?php elseif ($current_role == 'kasubag_analis'): ?>
-            <!-- ═══════════════════════════════════════════════
-                 KASUBAG ANALIS (same structure as Kabag Analis)
-                 ═══════════════════════════════════════════════ -->
-            <a href="<?= BASE_URL ?>/kasubag_analis/dashboard.php">
-                <?= $ico_dashboard ?> Dashboard Monitoring
+            <div class="nav-group-label">Menu Kasubag Analis</div>
+            <a href="<?= BASE_URL ?>/kasubag_analis/dashboard.php" class="<?= $isNavActive('/kasubag_analis/dashboard.php') ?>" title="Dashboard Monitoring">
+                <?= $ico_dashboard ?> <span class="nav-text">Dashboard Monitoring</span>
             </a>
-            <a href="<?= BASE_URL ?>/kasubag_analis/proses.php">
-                <?= $ico_clipboard ?> Review Pengajuan
+            <a href="<?= BASE_URL ?>/kasubag_analis/proses.php" class="<?= $isNavActive('/kasubag_analis/proses.php') ?>" title="Review Pengajuan">
+                <?= $ico_clipboard ?> <span class="nav-text">Review Pengajuan</span>
             </a>
-            <a href="<?= BASE_URL ?>/kasubag_analis/riwayat.php">
-                <?= $ico_history ?> Riwayat Approval
+            <a href="<?= BASE_URL ?>/kasubag_analis/riwayat.php" class="<?= $isNavActive('/kasubag_analis/riwayat.php') ?>" title="Riwayat Approval">
+                <?= $ico_history ?> <span class="nav-text">Riwayat Approval</span>
             </a>
             <?php include __DIR__ . '/navbar_repayment_link.php'; ?>
 
         <?php elseif ($current_role == 'kabag_analis'): ?>
-            <!-- ═══════════════════════════════════════════════
-                 KABAG ANALIS
-                 ═══════════════════════════════════════════════ -->
-            <a href="<?= BASE_URL ?>/kabag_analis/dashboard.php">
-                <?= $ico_dashboard ?> Dashboard Monitoring
+            <div class="nav-group-label">Menu Kabag Analis</div>
+            <a href="<?= BASE_URL ?>/kabag_analis/dashboard.php" class="<?= $isNavActive('/kabag_analis/dashboard.php') ?>" title="Dashboard Monitoring">
+                <?= $ico_dashboard ?> <span class="nav-text">Dashboard Monitoring</span>
             </a>
-            <a href="<?= BASE_URL ?>/kabag_analis/proses.php">
-                <?= $ico_clipboard ?> Review Pengajuan
+            <a href="<?= BASE_URL ?>/kabag_analis/proses.php" class="<?= $isNavActive('/kabag_analis/proses.php') ?>" title="Review Pengajuan">
+                <?= $ico_clipboard ?> <span class="nav-text">Review Pengajuan</span>
             </a>
-            <a href="<?= BASE_URL ?>/kabag_analis/riwayat.php">
-                <?= $ico_doc ?> CRUD Review
+            <a href="<?= BASE_URL ?>/kabag_analis/riwayat.php" class="<?= $isNavActive('/kabag_analis/riwayat.php') ?>" title="Riwayat &amp; Review">
+                <?= $ico_doc ?> <span class="nav-text">Riwayat Review</span>
             </a>
-            <a href="<?= BASE_URL ?>/kabag_analis/proses.php?action=approval">
-                <?= $ico_approve ?> Approval / Revisi
+            <a href="<?= BASE_URL ?>/kabag_analis/proses.php?action=approval" class="<?= $isNavActive('/kabag_analis/proses.php', null, 'approval') ?>" title="Approval / Revisi">
+                <?= $ico_approve ?> <span class="nav-text">Approval / Revisi</span>
             </a>
             <?php include __DIR__ . '/navbar_repayment_link.php'; ?>
 
         <?php elseif ($current_role == 'kabag_kredit'): ?>
-            <!-- ═══════════════════════════════════════════════
-                 KABAG KREDIT
-                 ═══════════════════════════════════════════════ -->
-            <a href="<?= BASE_URL ?>/kabag_kredit/dashboard.php">
-                <?= $ico_chart ?> Monitoring Kredit
+            <div class="nav-group-label">Menu Kabag Kredit</div>
+            <a href="<?= BASE_URL ?>/kabag_kredit/dashboard.php" class="<?= $isNavActive('/kabag_kredit/dashboard.php') ?>" title="Monitoring Kredit">
+                <?= $ico_chart ?> <span class="nav-text">Monitoring Kredit</span>
             </a>
-            <a href="<?= BASE_URL ?>/kabag_kredit/proses.php">
-                <?= $ico_approve ?> Approval Kredit
+            <a href="<?= BASE_URL ?>/kabag_kredit/proses.php" class="<?= $isNavActive('/kabag_kredit/proses.php') ?>" title="Approval Kredit">
+                <?= $ico_approve ?> <span class="nav-text">Approval Kredit</span>
             </a>
-            <a href="<?= BASE_URL ?>/kabag_kredit/riwayat.php">
-                <?= $ico_team ?> Monitoring Tim
+            <a href="<?= BASE_URL ?>/kabag_kredit/riwayat.php" class="<?= $isNavActive('/kabag_kredit/riwayat.php') ?>" title="Riwayat Approval">
+                <?= $ico_team ?> <span class="nav-text">Riwayat Approval</span>
             </a>
             <?php include __DIR__ . '/navbar_repayment_link.php'; ?>
 
         <?php elseif ($current_role == 'kadiv_kredit' || $current_role == 'kadiv_bisnis'):
             $kadiv_folder = ($current_role === 'kadiv_bisnis') ? 'kadiv_bisnis' : 'kadiv_kredit';
         ?>
-            <!-- ═══════════════════════════════════════════════
-                 KADIV (Kredit / Bisnis)
-                 ═══════════════════════════════════════════════ -->
-            <a href="<?= BASE_URL ?>/<?= $kadiv_folder ?>/dashboard.php">
-                <?= $ico_dashboard ?> Dashboard Persetujuan
+            <div class="nav-group-label">Menu Kepala Divisi</div>
+            <a href="<?= BASE_URL ?>/<?= $kadiv_folder ?>/dashboard.php" class="<?= $isNavActive('/' . $kadiv_folder . '/dashboard.php') ?>" title="Dashboard Persetujuan">
+                <?= $ico_dashboard ?> <span class="nav-text">Dashboard Persetujuan</span>
             </a>
-            <a href="<?= BASE_URL ?>/<?= $kadiv_folder ?>/proses.php">
-                <?= $ico_building ?> Monitoring Cabang
+            <a href="<?= BASE_URL ?>/<?= $kadiv_folder ?>/proses.php" class="<?= $isNavActive('/' . $kadiv_folder . '/proses.php') ?>" title="Antrian Persetujuan">
+                <?= $ico_building ?> <span class="nav-text">Antrian Persetujuan</span>
             </a>
-            <a href="<?= BASE_URL ?>/<?= $kadiv_folder ?>/riwayat.php">
-                <?= $ico_doc ?> Laporan Kredit
+            <a href="<?= BASE_URL ?>/<?= $kadiv_folder ?>/riwayat.php" class="<?= $isNavActive('/' . $kadiv_folder . '/riwayat.php') ?>" title="Laporan &amp; Riwayat Kredit">
+                <?= $ico_doc ?> <span class="nav-text">Laporan Kredit</span>
             </a>
             <?php include __DIR__ . '/navbar_repayment_link.php'; ?>
 
         <?php elseif ($current_role == 'direksi' || $current_role == 'direktur_utama'): ?>
-            <!-- ═══════════════════════════════════════════════
-                 DIREKSI / DIREKTUR UTAMA
-                 ═══════════════════════════════════════════════ -->
-            <a href="<?= BASE_URL ?>/direksi/dashboard.php">
-                <?= $ico_star ?> Executive Dashboard
+            <div class="nav-group-label">Menu Eksekutif</div>
+            <a href="<?= BASE_URL ?>/direksi/dashboard.php" class="<?= $isNavActive('/direksi/dashboard.php') ?>" title="Executive Dashboard">
+                <?= $ico_star ?> <span class="nav-text">Executive Dashboard</span>
             </a>
-            <a href="<?= BASE_URL ?>/direksi/proses.php">
-                <?= $ico_approve ?> Approval Final
+            <a href="<?= BASE_URL ?>/direksi/proses.php" class="<?= $isNavActive('/direksi/proses.php') ?>" title="Approval Final">
+                <?= $ico_approve ?> <span class="nav-text">Approval Final</span>
             </a>
-            <a href="<?= BASE_URL ?>/direksi/riwayat.php">
-                <?= $ico_exclamation ?> Monitoring Risiko
+            <a href="<?= BASE_URL ?>/direksi/riwayat.php" class="<?= $isNavActive('/direksi/riwayat.php') ?>" title="Riwayat &amp; Monitoring Risiko">
+                <?= $ico_exclamation ?> <span class="nav-text">Monitoring Risiko</span>
             </a>
             <?php include __DIR__ . '/navbar_repayment_link.php'; ?>
 
-
-
         <?php elseif ($current_role == 'Superadmin'): ?>
-            <!-- ═══════════════════════════════════════════════
-                 ADMIN (Superadmin)
-                 ═══════════════════════════════════════════════ -->
-            <a href="<?= BASE_URL ?>/admin/dashboard.php">
-                <?= $ico_dashboard ?> Dashboard
+            <div class="nav-group-label">Menu Utama</div>
+            <a href="<?= BASE_URL ?>/admin/dashboard.php" class="<?= $isNavActive('/admin/dashboard.php') ?>" title="Dashboard Admin">
+                <?= $ico_dashboard ?> <span class="nav-text">Dashboard</span>
+            </a>
+            <a href="<?= BASE_URL ?>/admin/users.php" class="<?= $isNavActive('/admin/users.php') ?>" title="User Management">
+                <?= $ico_users ?> <span class="nav-text">User Management</span>
+            </a>
+            <a href="<?= BASE_URL ?>/admin/riwayat.php" class="<?= $isNavActive('/admin/riwayat.php') ?>" title="Riwayat Proses Kredit">
+                <?= $ico_history ?> <span class="nav-text">Riwayat Approval</span>
             </a>
 
-            <!-- User Management -->
-            <a href="<?= BASE_URL ?>/admin/users.php">
-                <?= $ico_users ?> User Management
-            </a>
-
-            <!-- Master Data Dropdown -->
-            <div class="nav-item-dropdown">
-                <a href="#" class="dropdown-toggle" onclick="toggleSubmenu(event, 'submenu-admin-master')">
-                    <?= $ico_audit ?> Master Data
+            <div class="nav-group-label">Konfigurasi &amp; Audit</div>
+            <div class="nav-item-dropdown <?= $isAdminMasterOpen ? 'open' : '' ?>">
+                <a href="#" class="dropdown-toggle <?= $isAdminMasterOpen ? 'open active' : '' ?>" onclick="toggleSubmenu(event, 'submenu-admin-master')" title="Master Data">
+                    <?= $ico_audit ?> <span class="nav-text">Master Data</span>
                 </a>
             </div>
-            <div id="submenu-admin-master" class="submenu">
-                <a href="<?= BASE_URL ?>/admin/master_pejabat.php" class="nav-link-step">Master Pejabat</a>
-                <a href="<?= BASE_URL ?>/admin/master_parameter_repayment.php" class="nav-link-step">Parameter Repayment</a>
-                <a href="<?= BASE_URL ?>/admin/repayment_parameter_audit_log.php" class="nav-link-step">Audit Parameter</a>
+            <div id="submenu-admin-master" class="submenu <?= $isAdminMasterOpen ? 'open' : '' ?>">
+                <a href="<?= BASE_URL ?>/admin/master_pejabat.php" class="nav-link-step <?= $isNavActive('/admin/master_pejabat.php') ?>">Master Pejabat</a>
+                <a href="<?= BASE_URL ?>/admin/master_parameter_repayment.php" class="nav-link-step <?= $isNavActive('/admin/master_parameter_repayment.php') ?>">Parameter Repayment</a>
+                <a href="<?= BASE_URL ?>/admin/repayment_parameter_audit_log.php" class="nav-link-step <?= $isNavActive('/admin/repayment_parameter_audit_log.php') ?>">Audit Parameter</a>
             </div>
 
-            <!-- Parameter Sistem Dropdown -->
-            <div class="nav-item-dropdown">
-                <a href="#" class="dropdown-toggle" onclick="toggleSubmenu(event, 'submenu-admin-system')">
-                    <?= $ico_settings ?> Parameter Sistem
+            <div class="nav-item-dropdown <?= $isAdminSystemOpen ? 'open' : '' ?>">
+                <a href="#" class="dropdown-toggle <?= $isAdminSystemOpen ? 'open active' : '' ?>" onclick="toggleSubmenu(event, 'submenu-admin-system')" title="Parameter Sistem">
+                    <?= $ico_settings ?> <span class="nav-text">Parameter Sistem</span>
                 </a>
             </div>
-            <div id="submenu-admin-system" class="submenu">
-                <a href="<?= BASE_URL ?>/admin/logs.php" class="nav-link-step">Audit Log</a>
-                <a href="<?= BASE_URL ?>/admin/audit_repayment_analisa.php" class="nav-link-step">Audit Repayment</a>
-                <a href="<?= BASE_URL ?>/admin/backup.php" class="nav-link-step">Backup Data</a>
+            <div id="submenu-admin-system" class="submenu <?= $isAdminSystemOpen ? 'open' : '' ?>">
+                <a href="<?= BASE_URL ?>/admin/logs.php" class="nav-link-step <?= $isNavActive('/admin/logs.php') ?>">Audit Log</a>
+                <a href="<?= BASE_URL ?>/admin/audit_repayment_analisa.php" class="nav-link-step <?= $isNavActive('/admin/audit_repayment_analisa.php') ?>">Audit Repayment</a>
+                <a href="<?= BASE_URL ?>/admin/backup.php" class="nav-link-step <?= $isNavActive('/admin/backup.php') ?>">Backup Data</a>
             </div>
 
         <?php elseif ($current_role == 'kepatuhan'): ?>
-            <!-- ═══════════════════════════════════════════════
-                 KEPATUHAN
-                 ═══════════════════════════════════════════════ -->
-            <a href="<?= BASE_URL ?>/kepatuhan/dashboard.php">
-                <?= $ico_dashboard ?> Dashboard
+            <div class="nav-group-label">Menu Kepatuhan</div>
+            <a href="<?= BASE_URL ?>/kepatuhan/dashboard.php" class="<?= $isNavActive('/kepatuhan/dashboard.php') ?>" title="Dashboard">
+                <?= $ico_dashboard ?> <span class="nav-text">Dashboard</span>
             </a>
-            <a href="<?= BASE_URL ?>/kepatuhan/assesmen.php">
-                <?= $ico_clipboard ?> Antrian Assesmen
+            <a href="<?= BASE_URL ?>/kepatuhan/assesmen.php" class="<?= $isNavActive('/kepatuhan/assesmen.php') ?>" title="Antrian Assesmen">
+                <?= $ico_clipboard ?> <span class="nav-text">Antrian Assesmen</span>
             </a>
-            <a href="<?= BASE_URL ?>/kepatuhan/riwayat.php">
-                <?= $ico_history ?> Riwayat Assesmen
+            <a href="<?= BASE_URL ?>/kepatuhan/riwayat.php" class="<?= $isNavActive('/kepatuhan/riwayat.php') ?>" title="Riwayat Assesmen">
+                <?= $ico_history ?> <span class="nav-text">Riwayat Assesmen</span>
             </a>
-            <div class="nav-item-dropdown">
-                <a href="#" class="dropdown-toggle" onclick="toggleSubmenu(event, 'submenu-kepatuhan-doc')">
-                    <?= $ico_doc ?> Arsip Dokumen
+            <div class="nav-item-dropdown <?= $isKepDocOpen ? 'open' : '' ?>">
+                <a href="#" class="dropdown-toggle <?= $isKepDocOpen ? 'open active' : '' ?>" onclick="toggleSubmenu(event, 'submenu-kepatuhan-doc')" title="Arsip Dokumen">
+                    <?= $ico_doc ?> <span class="nav-text">Arsip Dokumen</span>
                 </a>
             </div>
-            <div id="submenu-kepatuhan-doc" class="submenu">
-                <a href="<?= BASE_URL ?>/kepatuhan/upload_dokumen.php" class="nav-link-step">Upload Dokumen</a>
-                <a href="<?= BASE_URL ?>/kepatuhan/hasil_dokumen.php" class="nav-link-step">Lihat Dokumen</a>
+            <div id="submenu-kepatuhan-doc" class="submenu <?= $isKepDocOpen ? 'open' : '' ?>">
+                <a href="<?= BASE_URL ?>/kepatuhan/upload_dokumen.php" class="nav-link-step <?= $isNavActive('/kepatuhan/upload_dokumen.php') ?>">Upload Dokumen</a>
+                <a href="<?= BASE_URL ?>/kepatuhan/hasil_dokumen.php" class="nav-link-step <?= $isNavActive('/kepatuhan/hasil_dokumen.php') ?>">Lihat Dokumen</a>
             </div>
 
         <?php else: ?>
-            <a href="<?= BASE_URL ?>/<?= htmlspecialchars($current_role) ?>/dashboard.php"><?= $ico_dashboard ?> Dashboard</a>
+            <a href="<?= BASE_URL ?>/<?= htmlspecialchars($current_role) ?>/dashboard.php" class="<?= $isNavActive('dashboard.php') ?>" title="Dashboard">
+                <?= $ico_dashboard ?> <span class="nav-text">Dashboard</span>
+            </a>
             <?php if (file_exists(__DIR__ . "/../$current_role/history.php")): ?>
-                <a href="<?= BASE_URL ?>/<?= htmlspecialchars($current_role) ?>/history.php"><?= $ico_history ?> Riwayat Pengajuan</a>
+                <a href="<?= BASE_URL ?>/<?= htmlspecialchars($current_role) ?>/history.php" class="<?= $isNavActive('history.php') ?>" title="Riwayat Pengajuan">
+                    <?= $ico_history ?> <span class="nav-text">Riwayat Pengajuan</span>
+                </a>
             <?php endif; ?>
         <?php endif; ?>
 
         <?php if ($current_role !== 'kepatuhan'): ?>
-        <!-- Menu Global Dokumen Kepatuhan untuk SEMUA ROLE selain Kepatuhan -->
-        <a href="<?= BASE_URL ?>/kepatuhan/hasil_dokumen.php" style="margin-top: 1rem; border-top: 1px solid rgba(0,0,0,0.1); padding-top: 1rem;">
-            <?= $ico_shield ?> Info Kepatuhan
-        </a>
+            <div class="nav-group-label">Dokumen &amp; Info</div>
+            <a href="<?= BASE_URL ?>/kepatuhan/hasil_dokumen.php" class="<?= $isNavActive('/kepatuhan/hasil_dokumen.php') ?>" title="Info Dokumen Kepatuhan">
+                <?= $ico_shield ?> <span class="nav-text">Info Kepatuhan</span>
+            </a>
         <?php endif; ?>
-    </div>
+    </nav>
 
     <div class="user-profile">
-        <p>Login as:</p>
-        <p class="user-name">
-            <?= htmlspecialchars($current_name) ?>
-        </p>
-        <a href="<?= BASE_URL ?>/auth/logout.php" class="logout-link">
-            Logout <span>&rarr;</span>
+        <div class="user-profile-meta">
+            <p class="user-profile-label">Login sebagai</p>
+            <p class="user-name" title="<?= htmlspecialchars($current_name) ?>"><?= htmlspecialchars($current_name) ?></p>
+        </div>
+        <a href="<?= BASE_URL ?>/auth/logout.php" class="logout-link" title="Keluar dari sistem">
+            <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path></svg>
+            <span class="nav-text">Logout</span>
         </a>
     </div>
-</div>
+</aside>
 
-<!-- Topbar Header: notifikasi & info pengguna (semua role) -->
+<!-- Topbar Header: judul konteks, notifikasi & info pengguna (semua role) -->
 <header class="topbar-header" id="topbarHeader">
     <div class="topbar-left">
+        <button type="button" class="sidebar-collapse-btn" id="sidebarCollapseBtn" onclick="toggleDesktopSidebar()" title="Ciutkan / Perluas Sidebar" aria-label="Ciutkan atau perluas sidebar">
+            <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h10M4 18h16"></path>
+            </svg>
+        </button>
         <span class="topbar-brand">Bank Wonosobo</span>
-        <span class="topbar-brand-sub">Sistem Approval Kredit</span>
+        <span class="topbar-brand-sub"><?= !empty($page_title) ? htmlspecialchars((string) $page_title) : 'Sistem Approval Kredit' ?></span>
     </div>
     <div class="topbar-right">
         <div class="topbar-actions">
@@ -325,8 +349,13 @@ $ico_edit        = navSvgIcon('M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-
 <script>
     function toggleSubmenu(e, id) {
         e.preventDefault();
+        if (document.body.classList.contains('sidebar-collapsed') && window.innerWidth > 768) {
+            document.body.classList.remove('sidebar-collapsed');
+            try { localStorage.setItem('bw_sidebar_collapsed', '0'); } catch (err) {}
+        }
         const submenu = document.getElementById(id);
         const toggle = e.currentTarget;
+        if (!submenu) return;
 
         if (submenu.classList.contains('open')) {
             submenu.classList.remove('open');
@@ -340,7 +369,21 @@ $ico_edit        = navSvgIcon('M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-
     function toggleSidebar() {
         const sidebar = document.getElementById('sidebar');
         const overlay = document.querySelector('.sidebar-overlay');
-        sidebar.classList.toggle('active');
-        overlay.classList.toggle('active');
+        if (sidebar) sidebar.classList.toggle('active');
+        if (overlay) overlay.classList.toggle('active');
     }
+
+    function toggleDesktopSidebar() {
+        document.body.classList.toggle('sidebar-collapsed');
+        const isCol = document.body.classList.contains('sidebar-collapsed');
+        try { localStorage.setItem('bw_sidebar_collapsed', isCol ? '1' : '0'); } catch (err) {}
+    }
+
+    (function () {
+        try {
+            if (window.innerWidth > 768 && localStorage.getItem('bw_sidebar_collapsed') === '1') {
+                document.body.classList.add('sidebar-collapsed');
+            }
+        } catch (err) {}
+    })();
 </script>

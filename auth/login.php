@@ -93,6 +93,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <body>
     <div class="login-wrapper">
         <div class="login-left">
+            <div style="display:flex; align-items:center; gap:0.85rem; margin-bottom:1.25rem;">
+                <img src="../logobawon.png" alt="Logo Bank Wonosobo" style="width:52px; height:52px; object-fit:contain; background:#ffffff; border-radius:12px; padding:6px; box-shadow:0 4px 12px rgba(0,0,0,0.18);">
+                <span style="font-size:0.78rem; text-transform:uppercase; letter-spacing:0.1em; color:#bfdbfe; font-weight:700;">E-Approval Kredit</span>
+            </div>
             <div class="brand-logo">PT. BPR Bank Wonosobo (Perseroda)</div>
             <p class="brand-desc">Sistem Informasi Manajemen Persetujuan Kredit Terintegrasi.</p>
             <div class="login-copyright">

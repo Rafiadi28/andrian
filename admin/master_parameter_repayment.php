@@ -276,36 +276,29 @@ $csrfToken = generateCsrfToken();
 
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Master Parameter Repayment - Pengaturan</title>
     <link rel="stylesheet" href="../assets/style.css">
 </head>
 
 <body>
-    <?php include __DIR__ . '/../includes/navbar.php'; ?>
+    <?php
+    $page_title = 'Master Parameter Repayment Capacity';
+    $page_subtitle = (string) $roleDesc;
+    include __DIR__ . '/../includes/navbar.php';
+    ?>
 
     <div class="container">
-        <div class="section-header" style="margin-bottom: 2rem; border-bottom: none;">
-            <div>
-                <h1>Master Parameter Repayment Capacity</h1>
-                <p style="color:#64748b; margin-top:0.5rem; font-size:0.95rem;">
-                    <?= htmlspecialchars($roleDesc, ENT_QUOTES, 'UTF-8') ?>
-                </p>
-                <p style="color:#94a3b8; margin-top:0.35rem; font-size:0.88rem;">
-                    Workflow terpisah dari pengajuan kredit. Penolakan Kadiv → kembali ke Kabag. Penolakan Direksi → status ditolak, Kabag dapat revisi.
-                </p>
-            </div>
-            <?php if (canCreateRepaymentDraft()): ?>
-                <button type="button" class="btn btn-primary" onclick="openModal()" style="display:flex; align-items:center; gap:0.5rem;">
-                    <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"></path>
-                    </svg>
-                    Buat Draft Parameter
-                </button>
-            <?php endif; ?>
-            <a href="repayment_parameter_audit_log.php<?= $auditFilterId > 0 ? '?id_parameter=' . $auditFilterId : '' ?>" class="btn btn-secondary" style="margin-left:0.5rem;">
-                Audit Log Parameter
-            </a>
-        </div>
+        <?php
+        $repBtn = canCreateRepaymentDraft()
+            ? '<button type="button" class="btn btn-primary" onclick="openModal()">+ Buat Draft Parameter</button>'
+            : '';
+        $page_actions = $repBtn . '<a href="repayment_parameter_audit_log.php' . ($auditFilterId > 0 ? '?id_parameter=' . $auditFilterId : '') . '" class="btn btn-secondary">Audit Log Parameter</a>';
+        include __DIR__ . '/../includes/page_header.inc.php';
+        ?>
+        <p style="color:#64748b; margin:-0.75rem 0 1.25rem; font-size:0.86rem;">
+            Workflow terpisah dari pengajuan kredit. Penolakan Kadiv → kembali ke Kabag. Penolakan Direksi → status ditolak, Kabag dapat revisi.
+        </p>
 
         <?php if (!empty($success)): ?>
             <div class="alert alert-success">

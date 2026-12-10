@@ -24,38 +24,15 @@ $logs = $stmt->fetchAll();
 <html lang="id">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Audit Log System</title>
     <link rel="stylesheet" href="../assets/style.css">
-    <style>
-        .pagination {
-            display: flex;
-            justify-content: center;
-            gap: 0.5rem;
-            margin-top: 2rem;
-        }
-        .page-link {
-            padding: 0.5rem 1rem;
-            border: 1px solid #d1d5db;
-            border-radius: 0.375rem;
-            background: white;
-            color: #374151;
-            text-decoration: none;
-        }
-        .page-link.active {
-            background: #2563eb;
-            color: white;
-            border-color: #2563eb;
-        }
-        .page-link:hover:not(.active) {
-            background: #f3f4f6;
-        }
-    </style>
 </head>
 <body>
-    <?php include __DIR__ . '/../includes/navbar.php'; ?>
+    <?php $page_title = 'Audit Log Aktivitas Sistem'; $page_subtitle = 'Catatan jejak aktivitas pengguna pada sistem'; include __DIR__ . '/../includes/navbar.php'; ?>
 
     <div class="container">
-        <h1>Audit Log Aktivitas Sistem</h1>
+        <?php include __DIR__ . '/../includes/page_header.inc.php'; ?>
         <div class="card table-responsive">
             <table>
                 <thead>

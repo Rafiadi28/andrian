@@ -197,6 +197,7 @@ if (isset($_POST['submit_agunan'])) {
 
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Input Agunan Lengkap</title>
     <link rel="stylesheet" href="../assets/style.css">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -205,9 +206,8 @@ if (isset($_POST['submit_agunan'])) {
             font-family: 'Outfit', sans-serif;
         }
 
-        .container {
-            padding-top: 1rem;
-            max-width: 1000px;
+        .container.form-content {
+            max-width: 1080px;
         }
 
         .main-card {
@@ -401,12 +401,10 @@ if (isset($_POST['submit_agunan'])) {
 </head>
 
 <body>
-    <?php include __DIR__ . '/../includes/navbar.php'; ?>
+    <?php $page_title = 'Lengkapi Data Agunan'; $page_subtitle = 'Langkah 2 dari 2: Detail Jaminan (' . ucwords(str_replace('_', ' ', $jenis_jaminan)) . ')'; include __DIR__ . '/../includes/navbar.php'; ?>
 
     <div class="container form-content">
-        <h2>Lengkapi Data Agunan</h2>
-        <p class="text-muted">Langkah 2 dari 2: Detail Jaminan (<?= ucwords(str_replace('_', ' ', $jenis_jaminan)) ?>)
-        </p>
+        <?php include __DIR__ . '/../includes/page_header.inc.php'; ?>
 
         <div class="main-card">
             <?php if ($error): ?>
