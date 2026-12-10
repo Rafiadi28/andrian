@@ -1,6 +1,6 @@
 # LAPORAN HASIL TESTING PRE-RELEASE
 
-**Tanggal:** 2026-06-18 02:33:26
+**Tanggal:** 2026-12-10 02:25:30
 **Environment:** Laragon Development
 **Tester:** Automated (run_release_tests.php)
 
@@ -8,8 +8,8 @@
 
 | Metrik | Nilai |
 |--------|-------|
-| Total PASS | 56 |
-| Total FAIL | 6 |
+| Total PASS | 61 |
+| Total FAIL | 5 |
 | Total WARN | 1 |
 | Status Release | **PERLU PERBAIKAN** |
 
@@ -45,13 +45,17 @@
 
 | Test | Status | Detail |
 |------|--------|--------|
-| Kabag blocked tanpa assessment kepatuhan | PASS | 🔐 Tidak dapat melanjutkan approval: Kepatuhan belum melakukan assessment untuk pengajuan ini.\n\nSilakan minta Dept. Kepatuhan untuk menyelesaikan assessment terlebih dahulu. |
+| Kabag blocked tanpa assessment kepatuhan | PASS | Terjadi kesalahan internal saat memproses pengajuan. |
+| fetch_data_analis_untuk_kepatuhan() | PASS | id=24 OK |
+| Data agunan tersedia untuk review | PASS |  |
 
 ### 6. Hasil Cetak
 
 | Test | Status | Detail |
 |------|--------|--------|
-| print.php render | FAIL | Tidak ada pengajuan di database |
+| print.php render tanpa fatal error | PASS | length=38819 bytes, id=24 |
+| Print mengandung section 6C/5C | PASS |  |
+| Print mengandung data agunan | PASS |  |
 
 ### 7. Upload Foto
 
@@ -66,7 +70,7 @@
 | hitungRepayment(100M) sesuai master umum (75%) | PASS | hasil=75000000 |
 | PPPK dasar=gaji_bersih dari master (95%) | PASS | hasil=9500000 |
 | Parameter umum dipilih berdasarkan tanggal analisa | PASS | as_of=2020-06-01 |
-| Parameter hari ini memiliki as_of_date | PASS | as_of=2026-06-18 |
+| Parameter hari ini memiliki as_of_date | PASS | as_of=2026-12-10 |
 | normalizeRepaymentAsOfDate() valid | PASS |  |
 | hitung_repayment(5M, 2M, 0.5M) = 2.5M | PASS |  |
 | klasifikasi_repayment(80%, gaji) = Layak | PASS |  |
@@ -161,12 +165,6 @@
 - **Test:** User test: kepatuhan_test
 - **Severity:** medium
 - **Detail:** tidak ditemukan
-
-### BUG #6
-- **Modul:** 6. Hasil Cetak
-- **Test:** print.php render
-- **Severity:** medium
-- **Detail:** Tidak ada pengajuan di database
 
 ## Rekomendasi
 

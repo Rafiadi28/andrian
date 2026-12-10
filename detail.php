@@ -161,10 +161,31 @@ $timeline = $stmt->fetchAll();
         <?php endif; ?>
 
         <div class="card" style="margin-bottom: 2rem; overflow: hidden; word-wrap: break-word;">
+            <?php
+            $cifDisplay = trim((string) ($data['cif'] ?? ''));
+            $usiaDisplay = hitungUsiaPadaTanggal($data['tanggal_lahir'] ?? '', $data['tanggal_analisa'] ?? null);
+            $sistemAngsuranDetail = normalizeSistemAngsuran($data['sistem_angsuran'] ?? '', $data['jenis_pinjaman'] ?? '', $data['tujuan_kredit'] ?? '');
+            $angsuranDetailCalc = hitungAngsuranKredit(
+                (float) ($data['jumlah_kredit'] ?? 0),
+                (float) ($data['suku_bunga'] ?? 0),
+                max(1, (int) ($data['jangka_waktu'] ?? 12)),
+                $sistemAngsuranDetail,
+                max(1, (int) ($data['jangka_tempo'] ?? 1)),
+                (int) ($data['grace_period'] ?? 0)
+            );
+            $usahaDetailEval = hitungAnalisisUsahaDanRepayment($data, $pdo);
+            ?>
             <div style="display: flex; justify-content: space-between; flex-wrap: wrap; gap: 1.5rem; align-items: flex-start;">
                 <div style="flex: 1 1 min-content; min-width: 250px;">
                     <h2><?= htmlspecialchars($data['nama_debitur']) ?></h2>
-                    <p class="text-muted">ID Nasabah: <?= htmlspecialchars($data['id_nasabah'] ?? '-') ?> | NIK: <?= htmlspecialchars($data['nik']) ?> | NPWP: <?= htmlspecialchars($data['npwp'] ?? '-') ?></p>
+                    <p class="text-muted">
+                        ID Nasabah: <?= htmlspecialchars(!empty($data['id_nasabah']) ? $data['id_nasabah'] : '-') ?> |
+                        CIF: <strong><?= $cifDisplay !== '' ? htmlspecialchars($cifDisplay) : '-' ?></strong>
+                        <?php if ($cifDisplay === ''): ?>
+                            <span style="background:#fef3c7;color:#92400e;padding:2px 6px;border-radius:4px;font-size:0.75rem;font-weight:600;">⚠️ CIF belum diisi</span>
+                        <?php endif; ?>
+                        | NIK: <?= htmlspecialchars($data['nik']) ?> | NPWP: <?= htmlspecialchars($data['npwp'] ?? '-') ?>
+                    </p>
                     <p class="text-muted">Pekerjaan: <?php
                         $pek_display = $data['pekerjaan'] ?? '';
                         $jp = $data['jenis_pekerjaan'] ?? 'umum';
@@ -172,7 +193,10 @@ $timeline = $stmt->fetchAll();
                             $pek_display = !empty($data['jabatan']) ? 'PERANGKAT DESA - ' . $data['jabatan'] : 'PERANGKAT DESA';
                         }
                         echo htmlspecialchars($pek_display ?: '-');
-                    ?><?= (!empty($data['nib'])) ? " | NIB: " . htmlspecialchars($data['nib']) : '' ?></p>
+                    ?><?= !empty($data['jabatan']) ? ' | Jabatan: <strong>' . htmlspecialchars($data['jabatan']) . '</strong>' : '' ?>
+                    | Usia: <?= htmlspecialchars($usiaDisplay['label_panjang'] ?? '-') ?> (Tgl Analisa: <?= !empty($data['tanggal_analisa']) ? htmlspecialchars($data['tanggal_analisa']) : '-' ?>)
+                    <?= (!empty($data['profil_risiko'])) ? ' | Profil Risiko: <strong>' . htmlspecialchars($data['profil_risiko']) . '</strong>' : '' ?>
+                    <?= (!empty($data['nib'])) ? " | NIB: " . htmlspecialchars($data['nib']) : '' ?></p>
                 </div>
                 <div style="text-align: right; flex: 1 1 min-content; min-width: 250px; display: flex; flex-direction: column; align-items: flex-end;">
                     <h2 class="text-primary" style="margin-bottom: 0.5rem;"><?= formatRupiah($data['jumlah_kredit']) ?></h2>
@@ -364,26 +388,70 @@ $timeline = $stmt->fetchAll();
                             <td style="vertical-align:top; font-weight:500; color:#334155;"><?= formatRupiah($data['pendapatan_lain'] ?? 0) ?></td>
                         </tr>
                         <?php else: ?>
+                        <?php if ((float)($data['penghasilan_profil'] ?? 0) > 0): ?>
                         <tr>
-                            <td style="color:#64748B; vertical-align:top;">Omzet/Bln</td>
+                            <td style="color:#64748B; vertical-align:top;">Penghasilan Profil</td>
                             <td style="vertical-align:top; color:#94a3b8;">:</td>
-                            <td style="vertical-align:top;"><strong style="color:#334155;"><?= formatRupiah($data['omset_per_bulan'] ?? 0) ?></strong></td>
+                            <td style="vertical-align:top; font-weight:600; color:#334155;">
+                                <?= formatRupiah($data['penghasilan_profil']) ?> <small style="color:#64748B;">(MASTER NASABAH)</small>
+                            </td>
                         </tr>
+                        <?php endif; ?>
+                        <tr>
+                            <td style="color:#64748B; vertical-align:top;">Omzet / Bulan</td>
+                            <td style="vertical-align:top; color:#94a3b8;">:</td>
+                            <td style="vertical-align:top;"><strong style="color:#334155;"><?= formatRupiah($usahaDetailEval['omzet_per_bulan']) ?></strong></td>
+                        </tr>
+                        <?php if ($usahaDetailEval['pendapatan_lain'] > 0): ?>
                         <tr>
                             <td style="color:#64748B; vertical-align:top;">Pendapatan Lain</td>
                             <td style="vertical-align:top; color:#94a3b8;">:</td>
-                            <td style="vertical-align:top; font-weight:500; color:#334155;"><?= formatRupiah($data['pendapatan_lain'] ?? 0) ?></td>
+                            <td style="vertical-align:top; font-weight:500; color:#334155;"><?= formatRupiah($usahaDetailEval['pendapatan_lain']) ?></td>
+                        </tr>
+                        <?php endif; ?>
+                        <tr>
+                            <td style="color:#64748B; vertical-align:top;">Rincian Biaya Usaha</td>
+                            <td style="vertical-align:top; color:#94a3b8;">:</td>
+                            <td style="vertical-align:top; font-size:0.85rem; color:#475569;">
+                                HPP: <?= formatRupiah($usahaDetailEval['hpp']) ?> &bull;
+                                Tenaga Kerja: <?= formatRupiah($usahaDetailEval['biaya_tenaga_kerja']) ?> &bull;
+                                Ops Usaha: <?= formatRupiah($usahaDetailEval['biaya_operasional_usaha']) ?> &bull;
+                                Sewa: <?= formatRupiah($usahaDetailEval['biaya_sewa']) ?> &bull;
+                                Lainnya: <?= formatRupiah($usahaDetailEval['biaya_lainnya'] + $usahaDetailEval['biaya_listrik'] + $usahaDetailEval['biaya_air'] + $usahaDetailEval['biaya_transportasi']) ?><br>
+                                <strong>Total Biaya Usaha: <?= formatRupiah($usahaDetailEval['total_biaya_usaha']) ?></strong>
+                            </td>
                         </tr>
                         <tr>
-                            <td style="color:#64748B; vertical-align:top;">Biaya Ops</td>
+                            <td style="color:#64748B; vertical-align:top;">Keuntungan Bersih Usaha</td>
                             <td style="vertical-align:top; color:#94a3b8;">:</td>
-                            <td style="vertical-align:top; font-weight:500; color:#334155;"><?= formatRupiah($data['biaya_operasional'] ?? 0) ?></td>
+                            <td style="vertical-align:top;"><strong style="color:#16a34a; font-size:1.05rem;"><?= formatRupiah($usahaDetailEval['keuntungan_bersih_usaha']) ?></strong></td>
                         </tr>
                         <tr>
-                            <td style="color:#64748B; vertical-align:top;">Laba Bersih</td>
+                            <td style="color:#64748B; vertical-align:top;">Pengeluaran Rutin</td>
                             <td style="vertical-align:top; color:#94a3b8;">:</td>
-                            <td style="vertical-align:top;"><strong style="color:#16a34a; font-size:1.05rem;"><?= formatRupiah($data['laba_bersih'] ?? 0) ?></strong></td>
+                            <td style="vertical-align:top; font-size:0.85rem; color:#475569;">
+                                RT: <?= formatRupiah($usahaDetailEval['pengeluaran_rumah_tangga']) ?> &bull;
+                                Listrik/Air: <?= formatRupiah($usahaDetailEval['pengeluaran_listrik_air']) ?> &bull;
+                                Sosial/Lain: <?= formatRupiah($usahaDetailEval['pengeluaran_sosial_lain']) ?> &bull;
+                                Angs. Bank Lain: <?= formatRupiah($usahaDetailEval['pengeluaran_angsuran_bank']) ?> &bull;
+                                Angs. Bawon: <?= formatRupiah($usahaDetailEval['pengeluaran_angsuran_bawon']) ?><br>
+                                <strong>Total Pengeluaran: <?= formatRupiah($usahaDetailEval['total_pengeluaran_rutin']) ?></strong>
+                            </td>
                         </tr>
+                        <tr>
+                            <td style="color:#64748B; vertical-align:top;">Pendapatan Bersih</td>
+                            <td style="vertical-align:top; color:#94a3b8;">:</td>
+                            <td style="vertical-align:top;"><strong style="color:#0369a1;"><?= formatRupiah($usahaDetailEval['pendapatan_bersih']) ?></strong></td>
+                        </tr>
+                        <?php if (!empty($usahaDetailEval['validasi_catatan'])): ?>
+                        <tr>
+                            <td colspan="3">
+                                <div style="background:#fffbeb; border-left:3px solid #f59e0b; padding:0.5rem 0.75rem; font-size:0.82rem; color:#92400e; border-radius:4px;">
+                                    ⚠️ <?= htmlspecialchars(implode(' ', (array)$usahaDetailEval['validasi_catatan'])) ?>
+                                </div>
+                            </td>
+                        </tr>
+                        <?php endif; ?>
                         <?php endif; ?>
                         <tr>
                             <td style="color:#64748B; vertical-align:top;">Repayment Cap.</td>
@@ -782,6 +850,13 @@ $timeline = $stmt->fetchAll();
 
             <!-- IV. NERACA -->
             <?php if ($neraca): ?>
+            <?php
+            $neracaDetailEval = hitungNeracaSebelumDanSesudah($neraca, (float)($data['jumlah_kredit'] ?? 0), (string)($data['tujuan_kredit'] ?? ''));
+            $nsb = $neracaDetailEval['sebelum'];
+            $nss = $neracaDetailEval['sesudah'];
+            $rincTanahD = !empty($neraca['rincian_tanah_json']) ? (json_decode($neraca['rincian_tanah_json'], true) ?: []) : [];
+            $rincKendD = !empty($neraca['rincian_kendaraan_json']) ? (json_decode($neraca['rincian_kendaraan_json'], true) ?: []) : [];
+            ?>
             <div style="background: #F8FAFC; padding: 1.5rem; border-left: 4px solid #3B82F6; margin-bottom: 2rem; border-radius:0 0.5rem 0.5rem 0; clear: both;">
                 <h3 style="color:#1E40AF; margin-bottom:1rem;">IV. Neraca (Posisi Keuangan - Sebelum & Sesudah Kredit)</h3>
 
@@ -790,24 +865,33 @@ $timeline = $stmt->fetchAll();
                     <h4 style="color:#16a34a; margin-top:0; margin-bottom:1rem;">📋 Neraca Sebelum Kredit</h4>
                     <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.5rem;">
                         <div>
-                            <h5 style="color:#059669; border-bottom:1px solid #10B981; padding-bottom:0.5rem; margin-bottom:0.5rem;">Total Aktiva</h5>
+                            <h5 style="color:#059669; border-bottom:1px solid #10B981; padding-bottom:0.5rem; margin-bottom:0.5rem;">Aktiva</h5>
                             <table style="width:100%; font-size:0.95rem;">
-                                <tr><td style="color:#64748B;">Kas & Bank</td><td style="text-align:right; font-weight:600;"><?= formatRupiah(($neraca['aktiva_kas']??0) + ($neraca['aktiva_tabungan']??0)) ?></td></tr>
-                                <tr><td style="color:#64748B;">Tanah & Bangunan</td><td style="text-align:right; font-weight:600;"><?= formatRupiah($neraca['aktiva_tanah']??0) ?></td></tr>
-                                <tr><td style="color:#64748B;">Kendaraan</td><td style="text-align:right; font-weight:600;"><?= formatRupiah($neraca['aktiva_kendaraan']??0) ?></td></tr>
-                                <tr><td style="color:#64748B;">Stok & Lainnya</td><td style="text-align:right; font-weight:600;"><?= formatRupiah(($neraca['aktiva_stok']??0) + ($neraca['aktiva_lainnya']??0)) ?></td></tr>
+                                <tr><td style="color:#64748B;">Kas</td><td style="text-align:right; font-weight:600;"><?= formatRupiah($nsb['kas']) ?></td></tr>
+                                <tr><td style="color:#64748B;">Tabungan</td><td style="text-align:right; font-weight:600;"><?= formatRupiah($nsb['tabungan']) ?></td></tr>
+                                <tr><td style="color:#64748B;">Tanah & Bangunan</td><td style="text-align:right; font-weight:600;"><?= formatRupiah($nsb['tanah']) ?></td></tr>
+                                <?php foreach ($rincTanahD as $rt): ?>
+                                    <tr><td style="color:#94a3b8; font-size:0.8rem; padding-left:10px;">• <?= htmlspecialchars($rt['nama'] ?? '-') ?></td><td style="text-align:right; font-size:0.8rem; color:#64748b;"><?= formatRupiah($rt['nilai'] ?? 0) ?></td></tr>
+                                <?php endforeach; ?>
+                                <tr><td style="color:#64748B;">Kendaraan</td><td style="text-align:right; font-weight:600;"><?= formatRupiah($nsb['kendaraan']) ?></td></tr>
+                                <?php foreach ($rincKendD as $rk): ?>
+                                    <tr><td style="color:#94a3b8; font-size:0.8rem; padding-left:10px;">• <?= htmlspecialchars($rk['nama'] ?? '-') ?></td><td style="text-align:right; font-size:0.8rem; color:#64748b;"><?= formatRupiah($rk['nilai'] ?? 0) ?></td></tr>
+                                <?php endforeach; ?>
+                                <tr><td style="color:#64748B;">Stok Barang Dagang & Lainnya</td><td style="text-align:right; font-weight:600;"><?= formatRupiah($nsb['stok'] + $nsb['lainnya']) ?></td></tr>
                                 <tr><td colspan="2"><hr style="margin:0.25rem 0;"></td></tr>
-                                <tr><td style="color:#065F46; font-weight:bold;">TOTAL AKTIVA</td><td style="text-align:right; font-weight:bold; color:#065F46;"><?= formatRupiah($neraca['total_aktiva']??0) ?></td></tr>
+                                <tr><td style="color:#065F46; font-weight:bold;">TOTAL AKTIVA</td><td style="text-align:right; font-weight:bold; color:#065F46;"><?= formatRupiah($nsb['total_aktiva']) ?></td></tr>
                             </table>
                         </div>
                         <div>
-                            <h5 style="color:#DC2626; border-bottom:1px solid #EF4444; padding-bottom:0.5rem; margin-bottom:0.5rem;">Total Pasiva</h5>
+                            <h5 style="color:#DC2626; border-bottom:1px solid #EF4444; padding-bottom:0.5rem; margin-bottom:0.5rem;">Pasiva</h5>
                             <table style="width:100%; font-size:0.95rem;">
-                                <tr><td style="color:#64748B;">Pinjaman Bank</td><td style="text-align:right; font-weight:600;"><?= formatRupiah($neraca['pasiva_hutang_bank']??0) ?></td></tr>
-                                <tr><td style="color:#64748B;">Hutang/Kewajiban Lain</td><td style="text-align:right; font-weight:600;"><?= formatRupiah($neraca['pasiva_hutang_lain']??0) ?></td></tr>
-                                <tr><td style="color:#64748B; font-weight:bold;">Modal Sendiri</td><td style="text-align:right; font-weight:bold; color:#4F46E5; font-size:1.05rem;"><?= formatRupiah($neraca['pasiva_modal']??0) ?></td></tr>
+                                <tr><td style="color:#64748B;">Pajak & Kewajiban Lain</td><td style="text-align:right; font-weight:600;"><?= formatRupiah($nsb['pajak_pbb']) ?></td></tr>
+                                <tr><td style="color:#64748B;">Pinjaman Bank Lain</td><td style="text-align:right; font-weight:600;"><?= formatRupiah($nsb['pinjaman_bank_lain']) ?></td></tr>
+                                <tr><td style="color:#64748B;">Pinjaman Bank Wonosobo</td><td style="text-align:right; font-weight:600;"><?= formatRupiah($nsb['pinjaman_bawon']) ?></td></tr>
+                                <tr><td style="color:#64748B; font-weight:bold;">Modal Sendiri</td><td style="text-align:right; font-weight:bold; color:#4F46E5; font-size:1.05rem;"><?= formatRupiah($nsb['modal'] ?? 0) ?></td></tr>
                                 <tr><td colspan="2"><hr style="margin:0.25rem 0;"></td></tr>
-                                <tr><td style="color:#991B1B; font-weight:bold;">TOTAL PASIVA</td><td style="text-align:right; font-weight:bold; color:#991B1B;"><?= formatRupiah($neraca['total_pasiva']??0) ?></td></tr>
+                                <tr><td style="color:#991B1B; font-weight:bold;">TOTAL PASIVA</td><td style="text-align:right; font-weight:bold; color:#991B1B;"><?= formatRupiah($nsb['total_pasiva']) ?></td></tr>
+                                <tr><td style="color:#64748B;">Selisih & Status</td><td style="text-align:right; font-weight:700; color:<?= $nsb['status'] === 'SEIMBANG' ? '#059669' : '#b45309' ?>;"><?= formatRupiah($nsb['selisih']) ?> (<?= htmlspecialchars($nsb['status']) ?>)</td></tr>
                             </table>
                         </div>
                     </div>
@@ -815,41 +899,38 @@ $timeline = $stmt->fetchAll();
 
                 <!-- NERACA SESUDAH KREDIT -->
                 <div style="background:#fef3c7; padding:1.5rem; border-radius:8px; border-left:4px solid #d97706;">
-                    <h4 style="color:#d97706; margin-top:0; margin-bottom:1rem;">📝 Neraca Sesudah Kredit (Proyeksi)</h4>
+                    <h4 style="color:#d97706; margin-top:0; margin-bottom:1rem;">📝 Neraca Sesudah Kredit (Proyeksi Tanpa Modal Penyeimbang Otomatis)</h4>
                     <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.5rem;">
                         <div>
-                            <h5 style="color:#059669; border-bottom:1px solid #10B981; padding-bottom:0.5rem; margin-bottom:0.5rem;">Total Aktiva</h5>
+                            <h5 style="color:#059669; border-bottom:1px solid #10B981; padding-bottom:0.5rem; margin-bottom:0.5rem;">Aktiva</h5>
                             <table style="width:100%; font-size:0.95rem;">
-                                <tr><td style="color:#64748B;">Kas & Bank</td><td style="text-align:right; font-weight:600;"><?= formatRupiah(($neraca['aktiva_kas_sesudah']??0) + ($neraca['aktiva_tabungan_sesudah']??0)) ?></td></tr>
-                                <tr><td style="color:#64748B;">Tanah & Bangunan</td><td style="text-align:right; font-weight:600;"><?= formatRupiah($neraca['aktiva_tanah_sesudah']??0) ?></td></tr>
-                                <tr><td style="color:#64748B;">Kendaraan</td><td style="text-align:right; font-weight:600;"><?= formatRupiah($neraca['aktiva_kendaraan_sesudah']??0) ?></td></tr>
-                                <tr><td style="color:#64748B;">Stok & Lainnya</td><td style="text-align:right; font-weight:600;"><?= formatRupiah(($neraca['aktiva_stok_sesudah']??0) + ($neraca['aktiva_lainnya_sesudah']??0)) ?></td></tr>
+                                <tr><td style="color:#64748B;">Kas & Tabungan</td><td style="text-align:right; font-weight:600;"><?= formatRupiah($nss['kas'] + $nss['tabungan']) ?></td></tr>
+                                <tr><td style="color:#64748B;">Tanah & Bangunan</td><td style="text-align:right; font-weight:600;"><?= formatRupiah($nss['tanah']) ?></td></tr>
+                                <tr><td style="color:#64748B;">Kendaraan</td><td style="text-align:right; font-weight:600;"><?= formatRupiah($nss['kendaraan']) ?></td></tr>
+                                <tr><td style="color:#64748B;">Stok & Lainnya</td><td style="text-align:right; font-weight:600;"><?= formatRupiah($nss['stok'] + $nss['lainnya']) ?></td></tr>
                                 <tr><td colspan="2"><hr style="margin:0.25rem 0;"></td></tr>
-                                <tr><td style="color:#065F46; font-weight:bold;">TOTAL AKTIVA</td><td style="text-align:right; font-weight:bold; color:#065F46;"><?= formatRupiah($neraca['total_aktiva_sesudah']??0) ?></td></tr>
+                                <tr><td style="color:#065F46; font-weight:bold;">TOTAL AKTIVA</td><td style="text-align:right; font-weight:bold; color:#065F46;"><?= formatRupiah($nss['total_aktiva']) ?></td></tr>
                             </table>
                         </div>
                         <div>
-                            <h5 style="color:#DC2626; border-bottom:1px solid #EF4444; padding-bottom:0.5rem; margin-bottom:0.5rem;">Total Pasiva</h5>
+                            <h5 style="color:#DC2626; border-bottom:1px solid #EF4444; padding-bottom:0.5rem; margin-bottom:0.5rem;">Pasiva</h5>
                             <table style="width:100%; font-size:0.95rem;">
-                                <tr><td style="color:#64748B;">Pinjaman Bank</td><td style="text-align:right; font-weight:600;"><?= formatRupiah($neraca['pasiva_hutang_bank_sesudah']??0) ?></td></tr>
-                                <tr><td style="color:#64748B;">Hutang/Kewajiban Lain</td><td style="text-align:right; font-weight:600;"><?= formatRupiah($neraca['pasiva_hutang_lain_sesudah']??0) ?></td></tr>
-                                <tr><td style="color:#64748B; font-weight:bold;">Modal Sendiri</td><td style="text-align:right; font-weight:bold; color:#4F46E5; font-size:1.05rem;"><?= formatRupiah($neraca['pasiva_modal_sesudah']??0) ?></td></tr>
+                                <tr><td style="color:#64748B;">Pajak & Kewajiban Lain</td><td style="text-align:right; font-weight:600;"><?= formatRupiah($nss['pajak_pbb']) ?></td></tr>
+                                <tr><td style="color:#64748B;">Pinjaman Bank Lain</td><td style="text-align:right; font-weight:600;"><?= formatRupiah($nss['pinjaman_bank_lain']) ?></td></tr>
+                                <tr><td style="color:#64748B;">Pinjaman Bank Wonosobo (Baru + Eksisting)</td><td style="text-align:right; font-weight:600;"><?= formatRupiah($nss['pinjaman_bawon']) ?></td></tr>
+                                <tr><td style="color:#64748B; font-weight:bold;">Modal Sendiri (Tetap / Perubahan Sah)</td><td style="text-align:right; font-weight:bold; color:#4F46E5; font-size:1.05rem;"><?= formatRupiah($nss['modal']) ?></td></tr>
                                 <tr><td colspan="2"><hr style="margin:0.25rem 0;"></td></tr>
-                                <tr><td style="color:#991B1B; font-weight:bold;">TOTAL PASIVA</td><td style="text-align:right; font-weight:bold; color:#991B1B;"><?= formatRupiah($neraca['total_pasiva_sesudah']??0) ?></td></tr>
+                                <tr><td style="color:#991B1B; font-weight:bold;">TOTAL PASIVA</td><td style="text-align:right; font-weight:bold; color:#991B1B;"><?= formatRupiah($nss['total_pasiva']) ?></td></tr>
                             </table>
                         </div>
                     </div>
                     
-                    <!-- Balance status indicator -->
-                    <?php 
-                        $diff = abs(($neraca['total_aktiva_sesudah']??0) - ($neraca['total_pasiva_sesudah']??0));
-                        $is_balanced = ($diff <= 100);
-                    ?>
-                    <div style="margin-top:1rem; padding:1rem; border-radius:6px; <?= $is_balanced ? 'background:#dcfce7; color:#166534;' : 'background:#fee2e2; color:#b91c1c;' ?>">
-                        <?php if ($is_balanced): ?>
-                            ✅ <strong>Neraca Seimbang</strong> (Total Aktiva = Total Pasiva)
+                    <div style="margin-top:1rem; padding:1rem; border-radius:6px; <?= $nss['status'] === 'SEIMBANG' ? 'background:#dcfce7; color:#166534;' : 'background:#fee2e2; color:#b91c1c;' ?>">
+                        <?php if ($nss['status'] === 'SEIMBANG'): ?>
+                            ✅ <strong>Status: SEIMBANG</strong> (Total Aktiva = Total Pasiva = <?= formatRupiah($nss['total_aktiva']) ?>)
                         <?php else: ?>
-                            ⚠️ <strong>Neraca Tidak Seimbang</strong> - Selisih: <?= formatRupiah($diff) ?>
+                            ⚠️ <strong>Status: <?= htmlspecialchars($nss['status']) ?></strong> — Selisih: <strong><?= formatRupiah($nss['selisih']) ?></strong><br>
+                            <small><?= htmlspecialchars(implode(' ', (array)$nss['catatan'])) ?></small>
                         <?php endif; ?>
                     </div>
                 </div>
@@ -862,9 +943,11 @@ $timeline = $stmt->fetchAll();
                 <div style="background:#fff; border-radius:8px; padding:1.25rem; border:1px solid #e9d5ff;">
                     <table style="width:100%; font-size:0.95rem;">
                         <tr>
-                            <td style="color:#64748B; width:150px; padding-bottom:0.5rem;">Jenis Kredit</td>
+                            <td style="color:#64748B; width:150px; padding-bottom:0.5rem;">Jenis Kredit & Sistem</td>
                             <td style="padding-bottom:0.5rem;">: <span
                                     class="badge badge-process"><?= htmlspecialchars($data['jenis_kredit'] ?? '-') ?></span>
+                                &bull; <strong><?= htmlspecialchars($sistemAngsuranDetail) ?></strong>
+                                <?= !empty($data['jenis_pinjaman']) ? ' (' . htmlspecialchars($data['jenis_pinjaman']) . ')' : '' ?>
                             </td>
                         </tr>
                         <tr>
@@ -872,8 +955,8 @@ $timeline = $stmt->fetchAll();
                             <td style="padding-bottom:0.5rem;">: <strong style="color:#16a34a; font-size:1.1rem;"><?= formatRupiah($data['jumlah_kredit']) ?></strong></td>
                         </tr>
                         <tr>
-                            <td style="color:#64748B; padding-bottom:0.5rem;">Jangka Waktu</td>
-                            <td style="padding-bottom:0.5rem;">: <strong><?= $data['jangka_waktu'] ?> Bulan</strong></td>
+                            <td style="color:#64748B; padding-bottom:0.5rem;">Tenor, Bunga & Angsuran</td>
+                            <td style="padding-bottom:0.5rem;">: <strong><?= (int)$data['jangka_waktu'] ?> Bulan</strong> &bull; <?= htmlspecialchars((string)($data['suku_bunga'] ?? '0')) ?>% p.a. &bull; Angsuran: <strong><?= formatRupiah(((float)($data['angsuran_diajukan'] ?? 0)) > 0 ? $data['angsuran_diajukan'] : $angsuranDetailCalc['angsuran_bulanan']) ?></strong></td>
                         </tr>
                         <tr>
                             <td style="color:#64748B; vertical-align:top;">Tujuan</td>
@@ -973,28 +1056,7 @@ $timeline = $stmt->fetchAll();
                 <?php
                     $repayment_capacity = floatval($data['repayment_capacity'] ?? 0);
                     $angsuran_diajukan = floatval($data['angsuran_diajukan'] ?? 0);
-                    $sistem_bunga = strtolower(trim($data['sistem_bunga'] ?? 'anuitas'));
-                    $calculated_angsuran = null;
-                    if ($angsuran_diajukan <= 0 && floatval($data['jumlah_kredit'] ?? 0) > 0) {
-                        $loan_amount = floatval($data['jumlah_kredit'] ?? 0);
-                        $jangka_waktu = intval($data['jangka_waktu'] ?? 12);
-                        if ($jangka_waktu <= 0) {
-                            $jangka_waktu = 12;
-                        }
-                        $suku_bunga = floatval($data['suku_bunga'] ?? 0);
-                        if (strpos($sistem_bunga, 'flat') !== false) {
-                            $calculated_angsuran = ($loan_amount + ($loan_amount * ($suku_bunga / 100) * ($jangka_waktu / 12))) / $jangka_waktu;
-                        } else {
-                            if ($suku_bunga > 0) {
-                                $r = ($suku_bunga / 100) / 12;
-                                $calculated_angsuran = $loan_amount * ($r * pow(1 + $r, $jangka_waktu)) / (pow(1 + $r, $jangka_waktu) - 1);
-                            } else {
-                                $calculated_angsuran = $loan_amount / $jangka_waktu;
-                            }
-                        }
-                        $calculated_angsuran = round($calculated_angsuran);
-                    }
-                    $display_angsuran = $angsuran_diajukan > 0 ? $angsuran_diajukan : ($calculated_angsuran ?? 0);
+                    $display_angsuran = $angsuran_diajukan > 0 ? $angsuran_diajukan : ($angsuranDetailCalc['angsuran_bulanan'] ?? 0);
                     $status_kelayakan_repayment = trim($data['status_kelayakan'] ?? '');
                     if ($status_kelayakan_repayment === '') {
                         $status_kelayakan_repayment = ($repayment_capacity >= $display_angsuran) ? 'LAYAK' : 'TIDAK LAYAK';
@@ -1004,23 +1066,17 @@ $timeline = $stmt->fetchAll();
                 ?>
                 <div style="background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 5px; padding: 0.7rem; margin-bottom: 1rem; box-shadow: 0 1px 2px rgba(0,0,0,0.05);">
                     <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; flex-wrap: wrap;">
-                        <span style="font-size: 0.7rem; color: #065f46; font-weight: 600;">UJI KELAYAKAN ANGSURAN</span>
+                        <span style="font-size: 0.7rem; color: #065f46; font-weight: 600;">UJI KELAYAKAN ANGSURAN (<?= htmlspecialchars($sistemAngsuranDetail) ?>)</span>
                         <span style="font-size: 0.9rem; font-weight: 800; color: <?= $rc_color ?>;"><?= htmlspecialchars($status_kelayakan_repayment) ?></span>
                     </div>
                     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 0.5rem; font-size: 0.75rem; color: #334155;">
                         <div style="background: rgba(255,255,255,0.5); padding: 0.4rem; border-radius: 3px;">
-                            <span style="color: #065f46; font-weight: 600;">RC:</span><br>
+                            <span style="color: #065f46; font-weight: 600;">RC (75%):</span><br>
                             <span style="font-weight: 700;"><?= formatRupiah($repayment_capacity) ?></span>
                         </div>
                         <div style="background: rgba(255,255,255,0.5); padding: 0.4rem; border-radius: 3px;">
-                            <span style="color: #065f46; font-weight: 600;">Angsuran:</span><br>
+                            <span style="color: #065f46; font-weight: 600;">Angsuran (<?= htmlspecialchars($sistemAngsuranDetail) ?>):</span><br>
                             <span style="font-weight: 700;"><?= formatRupiah($display_angsuran) ?></span>
-                            <?php if ($angsuran_diajukan <= 0 && $calculated_angsuran !== null): ?>
-                            <div style="margin-top: 0.4rem; font-size: 0.65rem; color: #475569; line-height: 1.3;">
-                                <strong>Perhitungan angsuran:</strong><br>
-                                <?= htmlspecialchars('Jumlah kredit / Jangka waktu + bunga ' . ($sistem_bunga === 'flat' ? 'flat' : 'anuitas')) ?>
-                            </div>
-                            <?php endif; ?>
                         </div>
                         <div style="background: rgba(255,255,255,0.5); padding: 0.4rem; border-radius: 3px;">
                             <span style="color: #065f46; font-weight: 600;">Margin:</span><br>

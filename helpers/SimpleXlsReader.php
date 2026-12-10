@@ -83,6 +83,16 @@ class SimpleXlsReader
         return false;
     }
 
+    public function isSheetHidden(string $sheetName): bool
+    {
+        return false;
+    }
+
+    public function getRefErrors(string $sheetName): array
+    {
+        return [];
+    }
+
     public function readSheetRaw(string $sheetName): array
     {
         $search = mb_strtoupper(trim($sheetName));

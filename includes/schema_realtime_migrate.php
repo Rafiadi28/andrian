@@ -84,7 +84,7 @@ function bankKreditEnsureSchema(PDO $pdo)
             preg_match("/enum\((.*)\)/i", $row['Type'], $m);
             $vals = [];
             if (!empty($m[1])) {
-                $parts = str_getcsv($m[1], ',', "'");
+                $parts = str_getcsv($m[1], ',', "'", "\\");
                 foreach ($parts as $p) {
                     $vals[] = trim($p, "'");
                 }
@@ -130,7 +130,7 @@ function bankKreditEnsureSchema(PDO $pdo)
             preg_match("/enum\((.*)\)/i", $rowKeputusan['Type'], $m);
             $keputusanVals = [];
             if (!empty($m[1])) {
-                $parts = str_getcsv($m[1], ',', "'");
+                $parts = str_getcsv($m[1], ',', "'", "\\");
                 foreach ($parts as $p) {
                     $keputusanVals[] = trim($p, "'");
                 }
@@ -163,7 +163,7 @@ function bankKreditEnsureSchema(PDO $pdo)
             preg_match("/enum\((.*)\)/i", $rowLevel['Type'], $m);
             $levelVals = [];
             if (!empty($m[1])) {
-                $parts = str_getcsv($m[1], ',', "'");
+                $parts = str_getcsv($m[1], ',', "'", "\\");
                 foreach ($parts as $p) {
                     $levelVals[] = trim($p, "'");
                 }
@@ -633,11 +633,83 @@ function bankKreditEnsureSchema(PDO $pdo)
             }
         }
 
+        // Ensure Excel-aligned columns on pengajuan_kredit, analisa_neraca, analisa_5c (idempotent)
+        bankKreditEnsureExcelAlignmentSchema($pdo);
+
         bankKreditEnsureIndexes($pdo);
         bankKreditEnsureForeignKeys($pdo);
     } catch (Throwable $e) {
         error_log('bankKreditEnsureSchema: ' . $e->getMessage());
     }
+}
+
+/**
+ * Tambah kolom penyesuaian Excel Bank Wonosobo secara idempoten (tanpa hapus data lama).
+ */
+function bankKreditEnsureExcelAlignmentSchema(PDO $pdo)
+{
+    $ensureCols = static function (string $table, array $columns) use ($pdo) {
+        if ($pdo->query("SHOW TABLES LIKE " . $pdo->quote($table))->rowCount() === 0) {
+            return;
+        }
+        foreach ($columns as $col => $ddl) {
+            try {
+                if ($pdo->query("SHOW COLUMNS FROM `{$table}` LIKE " . $pdo->quote($col))->rowCount() === 0) {
+                    $pdo->exec("ALTER TABLE `{$table}` ADD COLUMN `{$col}` {$ddl}");
+                }
+            } catch (Throwable $e) {
+                error_log("bankKreditEnsureExcelAlignmentSchema {$table}.{$col}: " . $e->getMessage());
+            }
+        }
+    };
+
+    $ensureCols('pengajuan_kredit', [
+        'cif' => "VARCHAR(50) NULL COMMENT 'Nomor CIF sebenarnya (terpisah dari id_nasabah & nik)' AFTER id_nasabah",
+        'jenis_kelamin' => "VARCHAR(10) NULL COMMENT 'L / P' AFTER status_perkawinan",
+        'kode_pos' => "VARCHAR(20) NULL AFTER kota_kabupaten",
+        'profil_risiko' => "VARCHAR(50) NULL AFTER pekerjaan",
+        'penghasilan_profil' => "DECIMAL(15,2) NULL DEFAULT NULL COMMENT 'Penghasilan profil nasabah (MASTER NASABAH!B40)' AFTER profil_risiko",
+        'nama_analis' => "VARCHAR(150) NULL AFTER input_by",
+        'jenis_pinjaman' => "VARCHAR(100) NULL AFTER jenis_kredit",
+        'jenis_penggunaan' => "VARCHAR(100) NULL AFTER jenis_pinjaman",
+        'sektor_ekonomi' => "VARCHAR(150) NULL AFTER jenis_penggunaan",
+        'sistem_angsuran' => "VARCHAR(30) NULL DEFAULT 'ANUITAS' COMMENT 'ANUITAS|FLAT|TEMPO|TEMPO MENURUN' AFTER jangka_tempo",
+        'alamat_usaha' => "TEXT NULL AFTER nama_usaha",
+        'status_kepemilikan_usaha' => "VARCHAR(100) NULL AFTER lama_usaha",
+        'biaya_operasional_usaha' => "DECIMAL(15,2) DEFAULT 0.00 AFTER biaya_gaji",
+        'pengeluaran_rumah_tangga' => "DECIMAL(15,2) DEFAULT 0.00 AFTER biaya_hidup",
+        'pengeluaran_listrik_air' => "DECIMAL(15,2) DEFAULT 0.00 AFTER pengeluaran_rumah_tangga",
+        'pengeluaran_sosial_lain' => "DECIMAL(15,2) DEFAULT 0.00 AFTER pengeluaran_listrik_air",
+        'angsuran_bank_wonosobo_existing' => "DECIMAL(15,2) DEFAULT 0.00 AFTER cicilan_lain",
+    ]);
+
+    $ensureCols('analisa_neraca', [
+        'rincian_tanah_json' => "JSON NULL AFTER aktiva_tanah",
+        'rincian_kendaraan_json' => "JSON NULL AFTER aktiva_kendaraan",
+        'pasiva_hutang_bawon' => "DECIMAL(15,2) DEFAULT 0.00 AFTER pasiva_hutang_bank",
+        'modal_sebelum_input' => "DECIMAL(15,2) NULL AFTER pasiva_modal",
+        'selisih_sebelum' => "DECIMAL(15,2) DEFAULT 0.00 AFTER total_pasiva",
+        'status_neraca_sebelum' => "VARCHAR(50) NULL AFTER selisih_sebelum",
+        'pencairan_kredit' => "DECIMAL(15,2) DEFAULT 0.00 AFTER total_pasiva_sesudah",
+        'penggunaan_dana_kredit' => "VARCHAR(100) NULL AFTER pencairan_kredit",
+        'harga_aset_dibeli' => "DECIMAL(15,2) NULL AFTER penggunaan_dana_kredit",
+        'bukti_transaksi_ada' => "TINYINT(1) NOT NULL DEFAULT 0 AFTER harga_aset_dibeli",
+        'keterangan_penggunaan_kredit' => "TEXT NULL AFTER bukti_transaksi_ada",
+        'perubahan_modal_sesudah' => "DECIMAL(15,2) DEFAULT 0.00 AFTER keterangan_penggunaan_kredit",
+        'selisih_sesudah' => "DECIMAL(15,2) DEFAULT 0.00 AFTER perubahan_modal_sesudah",
+        'status_neraca_sesudah' => "VARCHAR(50) NULL AFTER selisih_sesudah",
+        'catatan_neraca_sesudah' => "TEXT NULL AFTER status_neraca_sesudah",
+    ]);
+
+    $ensureCols('analisa_5c', [
+        'character_detail_json' => "JSON NULL AFTER catatan_character",
+        'condition_detail_json' => "JSON NULL AFTER catatan_condition",
+        'capacity_ratio' => "DECIMAL(10,2) NULL AFTER capacity_score",
+        'capital_ratio' => "DECIMAL(10,2) NULL AFTER capital_score",
+        'collateral_ratio' => "DECIMAL(10,2) NULL AFTER collateral_score",
+        'weighted_score' => "DECIMAL(5,2) NULL AFTER total_score",
+        'keputusan_score' => "VARCHAR(50) NULL AFTER rekomendasi",
+    ]);
 }
 
 /**

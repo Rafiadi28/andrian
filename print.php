@@ -134,6 +134,10 @@ $stmt_jaminan_emas = $pdo->prepare("SELECT * FROM jaminan_emas WHERE id_pengajua
 $stmt_jaminan_emas->execute([$id]);
 $jaminan_emas = $stmt_jaminan_emas->fetchAll(PDO::FETCH_ASSOC);
 
+$stmt_jaminan_cc = $pdo->prepare("SELECT * FROM jaminan_cashcolateral WHERE id_pengajuan = ?");
+$stmt_jaminan_cc->execute([$id]);
+$jaminan_cc = $stmt_jaminan_cc->fetchAll(PDO::FETCH_ASSOC);
+
 // Fetch Multiple Agunan Foto
 $agunan_foto_all = [];
 $stmt = $pdo->prepare("SELECT * FROM agunan_foto WHERE id_pengajuan = ? ORDER BY created_at DESC");
@@ -145,67 +149,103 @@ $stmt_neraca = $pdo->prepare("SELECT * FROM analisa_neraca WHERE id_pengajuan = 
 $stmt_neraca->execute([$id]);
 $neraca_data = $stmt_neraca->fetch(PDO::FETCH_ASSOC);
 
-// ===== CALCULATE FINANCIAL METRICS =====
+// ===== CALCULATE FINANCIAL METRICS (SINGLE SOURCE OF TRUTH) =====
 $jenis_pek = $data['jenis_pekerjaan'] ?? 'umum';
-if (($jenis_pek) === 'perangkat_desa') {
-    $monthly_income = floatval($data['omset_per_bulan'] ?? 0);
-} else {
-    $monthly_income = floatval($data['omset_per_bulan'] ?? 0) + floatval($data['pendapatan_lain'] ?? 0);
-}
-// NOTE: total_pengeluaran_tetap sudah termasuk biaya_hidup + cicilan_lain, jangan duplikasi
-$monthly_expense = floatval($data['total_pengeluaran_tetap'] ?? 0);
-$monthly_installment = floatval($data['angsuran_diajukan'] ?? 0);
 $loan_amount = floatval($data['jumlah_kredit'] ?? 0);
-
-// If angsuran_diajukan is 0, calculate from jumlah_kredit / jangka_waktu
+$jangka_waktu = max(1, intval($data['jangka_waktu'] ?? 12));
+$suku_bunga = floatval($data['suku_bunga'] ?? 0);
+$sistem_angsuran_norm = normalizeSistemAngsuran(
+    $data['sistem_angsuran'] ?? '',
+    $data['jenis_pinjaman'] ?? '',
+    $data['tujuan_kredit'] ?? ''
+);
+$angsuranCalc = hitungAngsuranKredit(
+    $loan_amount,
+    $suku_bunga,
+    $jangka_waktu,
+    $sistem_angsuran_norm,
+    max(1, intval($data['jangka_tempo'] ?? 1)),
+    intval($data['grace_period'] ?? 0)
+);
+$monthly_installment = floatval($data['angsuran_diajukan'] ?? 0);
 if ($monthly_installment <= 0 && $loan_amount > 0) {
-    $jangka_waktu = intval($data['jangka_waktu'] ?? 12);
-    if ($jangka_waktu <= 0) {
-        $jangka_waktu = 12; // Default to 12 months
-    }
-    
-    $suku_bunga = floatval($data['suku_bunga'] ?? 0);
-    $sistem_bunga = strtolower($data['sistem_bunga'] ?? 'anuitas');
-    
-    if (strpos($sistem_bunga, 'flat') !== false) {
-        // Flat calculation
-        $monthly_installment = ($loan_amount + ($loan_amount * ($suku_bunga / 100) * ($jangka_waktu / 12))) / $jangka_waktu;
-    } else {
-        // Anuitas / Efektif calculation (PMT Formula)
-        if ($suku_bunga > 0) {
-            $r = ($suku_bunga / 100) / 12; // Monthly interest rate
-            $monthly_installment = $loan_amount * ($r * pow(1 + $r, $jangka_waktu)) / (pow(1 + $r, $jangka_waktu) - 1);
-        } else {
-            $monthly_installment = $loan_amount / $jangka_waktu;
-        }
-    }
+    $monthly_installment = floatval($angsuranCalc['angsuran_bulanan'] ?? 0);
 }
 
-// Calculate ratios
-$debt_income_ratio = $monthly_income > 0 ? ($monthly_installment / $monthly_income) * 100 : 0;
-$remaining_capacity = $monthly_income > 0 ? $monthly_income - $monthly_expense - $monthly_installment : 0;
+$usahaPrintEval = hitungAnalisisUsahaDanRepayment(array_merge($data, [
+    'sistem_angsuran' => $sistem_angsuran_norm,
+    'angsuran_diajukan' => $monthly_installment,
+]), $pdo);
+
+if (($jenis_pek) === 'perangkat_desa' || ($jenis_pek) === 'pppk') {
+    $monthly_income = floatval($data['omset_per_bulan'] ?? 0) + floatval($data['pendapatan_lain'] ?? 0);
+    $monthly_expense = floatval($data['total_pengeluaran_tetap'] ?? 0);
+    $remaining_capacity = floatval($data['repayment_capacity'] ?? max(0, $monthly_income - $monthly_expense - $monthly_installment));
+} else {
+    // Sumber kebenaran usaha: Keuntungan Bersih Usaha, Pengeluaran Rutin, Pendapatan Bersih, Repayment Capacity (75%)
+    $monthly_income = $usahaPrintEval['keuntungan_bersih_usaha'];
+    $monthly_expense = $usahaPrintEval['total_pengeluaran_rutin'];
+    $remaining_capacity = floatval($data['repayment_capacity'] ?? 0) > 0
+        ? floatval($data['repayment_capacity'])
+        : $usahaPrintEval['repayment_capacity'];
+}
 
 // Total collateral value
 $total_collateral = 0;
+$total_collateral_pasar = 0;
+$total_collateral_likuidasi = 0;
 foreach ($jaminan_tanah as $jt) {
+    $total_collateral_pasar += floatval($jt['nilai_pasar'] ?? 0);
     $total_collateral += floatval($jt['nilai_taksasi'] ?? $jt['nilai_pasar'] ?? 0);
+    $total_collateral_likuidasi += floatval($jt['nilai_likuidasi'] ?? (floatval($jt['nilai_pasar'] ?? 0) * 0.55));
 }
 foreach ($jaminan_kendaraan as $jk) {
+    $total_collateral_pasar += floatval($jk['nilai_pasar'] ?? 0);
     $total_collateral += floatval($jk['nilai_taksasi'] ?? $jk['nilai_pasar'] ?? 0);
+    $total_collateral_likuidasi += floatval($jk['nilai_likuidasi'] ?? 0);
 }
 foreach ($jaminan_emas as $je) {
-    $total_collateral += floatval($je['nilai_pasar'] ?? 0);
+    $total_collateral_pasar += floatval($je['nilai_pasar'] ?? 0);
+    $total_collateral += floatval($je['nilai_taksasi'] ?? $je['nilai_pasar'] ?? 0);
+    $total_collateral_likuidasi += floatval($je['nilai_taksasi'] ?? $je['nilai_pasar'] ?? 0);
+}
+foreach ($jaminan_cc as $jcc) {
+    $total_collateral_pasar += floatval($jcc['nilai_nominal'] ?? 0);
+    $total_collateral += floatval($jcc['nilai_taksasi'] ?? $jcc['nilai_nominal'] ?? 0);
+    $total_collateral_likuidasi += floatval($jcc['nilai_taksasi'] ?? $jcc['nilai_nominal'] ?? 0);
 }
 
-// LTV Ratio (Loan to Value)
+$neracaPrintEval = $neraca_data
+    ? hitungNeracaSebelumDanSesudah($neraca_data, $loan_amount, (string)($data['tujuan_kredit'] ?? ''))
+    : hitungNeracaSebelumDanSesudah([], $loan_amount, (string)($data['tujuan_kredit'] ?? ''));
+
+$scoringPrintEval = hitungScoring5CBankWonosobo([
+    'character_score' => (int)($print_6c['character_score'] ?? 0),
+    'capacity_score' => (int)($print_6c['capacity_score'] ?? 0),
+    'capital_score' => (int)($print_6c['capital_score'] ?? 0),
+    'condition_score' => (int)($print_6c['condition_score'] ?? 0),
+    'collateral_score' => (int)($print_6c['collateral_score'] ?? 0),
+    'repayment_capacity' => $remaining_capacity,
+    'angsuran' => $monthly_installment,
+    'total_aktiva' => $neracaPrintEval['sebelum']['total_aktiva'],
+    'total_hutang' => $neracaPrintEval['sebelum']['total_kewajiban'],
+    'nilai_taksasi_jaminan' => $total_collateral,
+    'plafon' => $loan_amount,
+]);
+
+// Calculate ratios
+$debt_income_ratio = $monthly_income > 0 ? ($monthly_installment / $monthly_income) * 100 : 0;
+// LTV Ratio (Loan to Value terhadap total taksasi agunan)
 $ltv_ratio = $loan_amount > 0 && $total_collateral > 0 ? ($loan_amount / $total_collateral) * 100 : 0;
 
-// Risk Level
-$risk_level = 'SEDANG'; // Default
-if ($debt_income_ratio > 50 || $ltv_ratio > 80 || $remaining_capacity < 0) {
-    $risk_level = 'TINGGI';
-} elseif ($debt_income_ratio <= 30 && $ltv_ratio <= 60 && $remaining_capacity > floatval($data['angsuran_diajukan'] ?? 0)) {
-    $risk_level = 'RENDAH';
+// Risk Level (mengikuti profil risiko / RPC / LTV)
+$risk_level = !empty($data['profil_risiko']) ? strtoupper(trim((string)$data['profil_risiko'])) : 'SEDANG';
+if (empty($data['profil_risiko'])) {
+    if ($remaining_capacity < $monthly_installment || $ltv_ratio > 85) {
+        $risk_level = 'TINGGI';
+    } elseif ($debt_income_ratio <= 50 && $ltv_ratio <= 65 && $remaining_capacity >= $monthly_installment) {
+        $risk_level = 'RENDAH';
+    }
 }
 
 // Build approval map from query results
@@ -369,35 +409,32 @@ $scoreRows = [
     ['label' => 'Constraint', 'key' => 'constraint_score', 'note_key' => 'catatan_constraint_risk'],
 ];
 
-$analisa_6c_total = 0;
-foreach ($scoreRows as $row) {
-    $analisa_6c_total += (int)($print_6c[$row['key']] ?? 0);
+$analisa_6c_total = (float) ($scoringPrintEval['weighted_score'] ?? 0);
+if ($analisa_6c_total <= 0) {
+    $sum6c = 0;
+    foreach ($scoreRows as $row) {
+        $sum6c += (int)($print_6c[$row['key']] ?? 0);
+    }
+    $analisa_6c_total = count($scoreRows) > 0 ? round($sum6c / count($scoreRows), 2) : 0;
 }
-$analisa_6c_total = count($scoreRows) > 0 ? round($analisa_6c_total / count($scoreRows), 2) : 0;
-$rekomendasi_6c = $normalizePrintText($print_6c['rekomendasi'] ?? '-', 'Belum ada rekomendasi');
+$rekomendasi_6c = $normalizePrintText($print_6c['keputusan_score'] ?? $print_6c['rekomendasi'] ?? $scoringPrintEval['keputusan'] ?? '-', 'Belum ada rekomendasi');
 
 // ===== PREPARE PRINT DATA =====
 $nama_pemohon = htmlspecialchars($data['nama_lengkap'] ?? $data['nama_debitur'] ?? $data['nama_pemohon'] ?? '-');
 $cetak_timestamp = date('d F Y') . ' pukul ' . date('H:i:s');
-$nomor_dokumen = 'NK.' . str_pad((string)($data['id_pengajuan'] ?? '0'), 5, '0', STR_PAD_LEFT) . '/' . date('Y');
-$pengajuan_label = 'Pengajuan_' . strtoupper(str_replace(' ', '_', $data['nama_lengkap'] ?? $data['nama_debitur'] ?? 'UNKNOWN')) . '_' . date('Ymd');
+$tgl_analisa_print = !empty($data['tanggal_analisa']) ? date('d/m/Y', strtotime((string)$data['tanggal_analisa'])) : '-';
+$nomor_dokumen = 'NK.' . str_pad((string)($data['id_pengajuan'] ?? '0'), 5, '0', STR_PAD_LEFT) . '/' . (!empty($data['tanggal_analisa']) ? date('Y', strtotime((string)$data['tanggal_analisa'])) : date('Y'));
+$pengajuan_label = 'Pengajuan_' . strtoupper(str_replace(' ', '_', $data['nama_lengkap'] ?? $data['nama_debitur'] ?? 'UNKNOWN')) . '_' . (!empty($data['tanggal_analisa']) ? date('Ymd', strtotime((string)$data['tanggal_analisa'])) : date('Ymd'));
 
 $jenis_pek = $data['jenis_pekerjaan'] ?? 'umum';
 $is_pegawai = in_array($jenis_pek, ['pppk', 'perangkat_desa'], true);
 
-// Hitung usia dan sisa masa kerja dari input asli agar sesuai dengan form
-$usia_tercetak = $data['usia'] ?? null;
-if ($usia_tercetak === null || trim((string)$usia_tercetak) === '' || (string)$usia_tercetak === '-') {
-    $tanggal_lahir = $data['tanggal_lahir'] ?? null;
-    if (!empty($tanggal_lahir) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal_lahir)) {
-        try {
-            $usia_tercetak = (new DateTime('today'))->diff(new DateTime($tanggal_lahir))->y;
-        } catch (Exception $e) {
-            $usia_tercetak = '-';
-        }
-    } else {
-        $usia_tercetak = '-';
-    }
+// Hitung usia tepat berdasarkan tanggal_lahir & tanggal_analisa (single source of truth)
+$usiaObjPrint = hitungUsiaPadaTanggal($data['tanggal_lahir'] ?? '', $data['tanggal_analisa'] ?? null);
+$usia_tercetak = $usiaObjPrint['label_panjang'] !== '-' ? $usiaObjPrint['label_panjang'] : '-';
+$cif_tercetak = trim((string)($data['cif'] ?? ''));
+if ($cif_tercetak === '') {
+    $cif_tercetak = '-';
 }
 
 $sisa_masa_kerja_tercetak = '-';
@@ -427,17 +464,17 @@ if ($is_pegawai) {
     $sisa_masa_kerja_tercetak = $data['lama_usaha'] ?? '-';
 }
 
-// Agunan description
+// Agunan description (sesuai kolom DB real: jenis_surat / nomor_surat, merk / no_polisi / tahun_pembuatan)
 $agunan_desc = 'Tanpa Agunan / Tidak Tersedia';
 $agunan_items = [];
 if (!empty($jaminan_tanah)) {
     foreach ($jaminan_tanah as $jt) {
-        $agunan_items[] = ($jt['jenis_sertifikat'] ?? 'Tanah/Bangunan') . ' ' . ($jt['no_sertifikat'] ?? '');
+        $agunan_items[] = trim(($jt['jenis_surat'] ?? 'SHM') . ' ' . ($jt['nomor_surat'] ?? $jt['jenis_sertifikat'] ?? '')) . ' a.n ' . ($jt['atas_nama'] ?? '-');
     }
 }
 if (!empty($jaminan_kendaraan)) {
     foreach ($jaminan_kendaraan as $jk) {
-        $agunan_items[] = ($jk['jenis_kendaraan'] ?? 'Kendaraan') . ' ' . ($jk['merk'] ?? '') . ' ' . ($jk['tahun'] ?? '');
+        $agunan_items[] = trim(($jk['merk'] ?? 'Kendaraan') . ' ' . ($jk['tipe'] ?? '') . ' (' . ($jk['tahun_pembuatan'] ?? $jk['tahun'] ?? '-') . ', ' . ($jk['no_polisi'] ?? '-') . ')');
     }
 }
 if (!empty($jaminan_emas)) {
@@ -445,23 +482,29 @@ if (!empty($jaminan_emas)) {
         $agunan_items[] = 'Emas ' . ($je['berat'] ?? '') . ' gram';
     }
 }
+if (!empty($jaminan_cc)) {
+    foreach ($jaminan_cc as $jcc) {
+        $agunan_items[] = 'Deposito/Bilyet ' . ($jcc['nomor_bilyet'] ?? '-');
+    }
+}
 if (!empty($agunan_items)) {
-    $agunan_desc = implode(', ', $agunan_items);
+    $agunan_desc = implode('; ', $agunan_items);
 } elseif (!empty($data['jaminan']) && trim((string)$data['jaminan']) !== '') {
     $agunan_desc = $data['jaminan'];
 }
 
-// Sistem bunga display
-$sistem_bunga_display = ucfirst((string)($data['sistem_bunga'] ?? 'Anuitas'));
-if (stripos($sistem_bunga_display, 'anuitas') !== false) {
-    $sistem_bunga_display = 'Anuitas / Efektif';
+// Sistem angsuran display
+$sistem_bunga_display = $sistem_angsuran_norm;
+if ($sistem_angsuran_norm === 'ANUITAS') {
+    $sistem_bunga_display = 'ANUITAS (PMT)';
+} elseif ($sistem_angsuran_norm === 'TEMPO') {
+    $sistem_bunga_display = 'TEMPO (Pokok di Jatuh Tempo)';
+} elseif ($sistem_angsuran_norm === 'TEMPO MENURUN') {
+    $sistem_bunga_display = 'TEMPO MENURUN (Bunga Sisa Pokok)';
 }
 
 // Kelayakan kredit
-$kelayakan_kredit = ($analisa_6c_total >= 3) ? 'LAYAK' : 'TIDAK LAYAK';
-if ($semua_disetujui) {
-    $kelayakan_kredit = 'LAYAK';
-}
+$kelayakan_kredit = $scoringPrintEval['keputusan'] ?? (($analisa_6c_total >= 4.0) ? 'LAYAK' : (($analisa_6c_total >= 3.0) ? 'LAYAK DENGAN SYARAT' : 'TIDAK LAYAK'));
 
 // Build timeline data including kepatuhan
 $timeline_full_roles = ['analis', 'kasubag_analis', 'kepatuhan', 'kabag_kredit', 'kadiv_bisnis', 'direktur_utama'];
@@ -1137,6 +1180,11 @@ foreach ($signature_roles as $sig) {
 
             .section-box {
                 page-break-inside: avoid;
+                break-inside: avoid;
+            }
+            table tr {
+                page-break-inside: avoid;
+                break-inside: avoid;
             }
         }
     </style>
@@ -1171,22 +1219,25 @@ foreach ($signature_roles as $sig) {
     <!-- Document Info -->
     <div class="doc-info">
         <div class="left">
-            <strong>Nomor:</strong> <?= $nomor_dokumen ?><br>
-            <strong>Lampiran:</strong> -
+            <strong>Nomor Dokumen:</strong> <?= $nomor_dokumen ?><br>
+            <strong>Tanggal Analisis:</strong> <?= htmlspecialchars($tgl_analisa_print) ?> &nbsp;|&nbsp; <strong>ID Pengajuan:</strong> #<?= (int)$id ?>
         </div>
-        <div class="right">Wonosobo, <?= date('d F Y') ?></div>
+        <div class="right">
+            Wonosobo, <?= htmlspecialchars($tgl_analisa_print !== '-' ? $tgl_analisa_print : date('d F Y')) ?><br>
+            <small>Analis: <?= htmlspecialchars($data['nama_analis'] ?? '-') ?></small>
+        </div>
     </div>
 
-    <div class="doc-title">Lembar Analisa Kredit</div>
+    <div class="doc-title">Lembar Analisa & Komite Kredit</div>
 
     <!-- Status Banner -->
     <div class="status-banner <?= $semua_disetujui ? 'approved' : 'waiting' ?>">
         <?= $semua_disetujui ? '⚑ DISETUJUI' : '⏳ MENUNGGU PERSETUJUAN' ?>
     </div>
 
-    <!-- Ringkasan Eksekutif -->
+    <!-- 1. Ringkasan Eksekutif -->
     <div class="section-box" style="margin-bottom:14px;">
-        <div class="section-head">📊 Ringkasan Eksekutif</div>
+        <div class="section-head">1. Ringkasan Eksekutif</div>
         <div class="summary-panel" style="margin-bottom:0; border:none;">
             <div class="mini-card">
                 <div class="mini-label">Pemohon</div>
@@ -1197,95 +1248,143 @@ foreach ($signature_roles as $sig) {
                 <div class="mini-value <?= $semua_disetujui ? 'color-green' : 'color-amber' ?>"><?= $teks_status ?></div>
             </div>
             <div class="mini-card">
-                <div class="mini-label">Plafon Disetujui</div>
-                <div class="mini-value">Rp <?= number_format((float)($data['jumlah_kredit'] ?? 0), 0, ',', '.') ?></div>
+                <div class="mini-label">Plafon & Skema</div>
+                <div class="mini-value">Rp <?= number_format($loan_amount, 0, ',', '.') ?><br><small><?= htmlspecialchars($sistem_angsuran_norm) ?></small></div>
             </div>
             <div class="mini-card">
-                <div class="mini-label">Risiko</div>
+                <div class="mini-label">Profil Risiko / 5C</div>
                 <div class="mini-value">
-                    <span class="badge <?= $risk_level === 'TINGGI' ? 'badge-danger' : ($risk_level === 'RENDAH' ? 'badge-success' : 'badge-warning') ?>"><?= $risk_level ?></span>
+                    <span class="badge <?= $risk_level === 'TINGGI' ? 'badge-danger' : ($risk_level === 'RENDAH' ? 'badge-success' : 'badge-warning') ?>"><?= htmlspecialchars($risk_level) ?></span>
+                    <div style="font-size:10px;margin-top:2px;">Skor: <?= number_format($analisa_6c_total, 2) ?> (<?= htmlspecialchars($kelayakan_kredit) ?>)</div>
                 </div>
             </div>
             <div class="mini-card">
-                <div class="mini-label">Jangka Waktu</div>
-                <div class="mini-value color-blue"><?= htmlspecialchars((string)($data['jangka_waktu'] ?? '-')) ?> Bulan</div>
+                <div class="mini-label">Tenor & Bunga</div>
+                <div class="mini-value color-blue"><?= htmlspecialchars((string)($data['jangka_waktu'] ?? '-')) ?> Bln / <?= htmlspecialchars((string)($data['suku_bunga'] ?? '0')) ?>% p.a.</div>
             </div>
             <div class="mini-card">
-                <div class="mini-label">Suku Bunga</div>
-                <div class="mini-value color-blue"><?= htmlspecialchars((string)($data['suku_bunga'] ?? '0')) ?>%/tahun</div>
+                <div class="mini-label">Status Neraca Sesudah</div>
+                <div class="mini-value" style="font-size:10px; color:<?= $neracaPrintEval['sesudah']['status'] === 'SEIMBANG' ? '#15803d' : '#b45309' ?>;">
+                    <?= htmlspecialchars($neracaPrintEval['sesudah']['status']) ?>
+                </div>
             </div>
         </div>
     </div>
 
-    <!-- Analisa Kesehatan Keuangan -->
+    <!-- 2. Data Diri Pemohon -->
     <div class="section-box">
-        <div class="section-head gold">📊 Analisa Kesehatan Keuangan</div>
-        <div class="financial-grid">
-            <div class="kpi">
-                <label>Penghasilan Bulanan</label>
-                <strong>Rp <?= number_format((float)($monthly_income ?? 0), 0, ',', '.') ?></strong>
-            </div>
-            <div class="kpi">
-                <label>Angsuran Bulanan</label>
-                <strong>Rp <?= number_format((float)($monthly_installment ?? 0), 0, ',', '.') ?></strong>
-            </div>
-            <div class="kpi">
-                <label>Sisa Kapasitas</label>
-                <strong>Rp <?= number_format((float)($remaining_capacity ?? 0), 0, ',', '.') ?></strong>
-            </div>
-        </div>
-        <table class="budget-table">
-            <tr>
-                <td>Gaji Pokok / THP Bulanan</td>
-                <td>Rp <?= number_format((float)($data['omset_per_bulan'] ?? 0), 0, ',', '.') ?></td>
-            </tr>
-            <tr>
-                <td>Tunjangan & Pendapatan Lain</td>
-                <td>Rp <?= number_format((float)($data['pendapatan_lain'] ?? 0), 0, ',', '.') ?></td>
-            </tr>
-            <tr>
-                <td>Total Penghasilan Bulanan</td>
-                <td>Rp <?= number_format((float)($monthly_income ?? 0), 0, ',', '.') ?></td>
-            </tr>
-        </table>
-    </div>
-
-    <!-- I. Data Diri Pemohon -->
-    <div class="section-box">
-        <div class="section-head light">I. Data Diri Pemohon</div>
+        <div class="section-head light">2. Data Diri Pemohon</div>
         <table class="detail-table">
             <tr>
                 <th>Nama Debitur</th>
                 <td><?= htmlspecialchars($data['nama_lengkap'] ?? $data['nama_debitur'] ?? '-') ?></td>
-                <th>Jabatan</th>
-                <td><?= htmlspecialchars($data['pekerjaan'] ?? $data['jenis_pekerjaan'] ?? '-') ?></td>
+                <th>Jabatan (DATA AWAL)</th>
+                <td><?= htmlspecialchars(!empty($data['jabatan']) ? $data['jabatan'] : '-') ?></td>
             </tr>
             <tr>
-                <th>Nomor CIF</th>
+                <th>Nomor CIF / ID Nasabah</th>
+                <td>
+                    CIF: <strong><?= htmlspecialchars($cif_tercetak) ?></strong> | ID: <?= htmlspecialchars(!empty($data['id_nasabah']) ? $data['id_nasabah'] : '-') ?>
+                    <?php if ($cif_tercetak === '-'): ?>
+                        <div style="font-size:9px; color:#b45309;">⚠️ CIF belum tersedia — lengkapi data CIF</div>
+                    <?php endif; ?>
+                </td>
+                <th>Usia (per <?= htmlspecialchars($tgl_analisa_print) ?>)</th>
+                <td><?= htmlspecialchars((string) $usia_tercetak) ?></td>
+            </tr>
+            <tr>
+                <th>Nomor KTP (NIK)</th>
                 <td><?= htmlspecialchars($data['nik'] ?? '-') ?></td>
-                <th>Usia</th>
-                <td><?= htmlspecialchars((string) $usia_tercetak) ?><?= is_numeric($usia_tercetak) ? ' Tahun' : '' ?></td>
+                <th>Pekerjaan (DATA AWAL)</th>
+                <td><?= htmlspecialchars($data['pekerjaan'] ?? '-') ?></td>
             </tr>
             <tr>
-                <th>Nomor KTP</th>
-                <td><?= htmlspecialchars($data['nik'] ?? '-') ?></td>
-                <th>Sisa Masa Kerja</th>
-                <td><?= htmlspecialchars((string) $sisa_masa_kerja_tercetak) ?></td>
+                <th>TTL & Ibu Kandung</th>
+                <td><?= htmlspecialchars(($data['tempat_lahir'] ?? '-') . ', ' . ($data['tanggal_lahir'] ?? '-')) ?></td>
+                <th>Ibu Kandung</th>
+                <td><?= htmlspecialchars($data['nama_ibu_kandung'] ?? '-') ?></td>
             </tr>
             <tr>
-                <th>Alamat</th>
-                <td colspan="3"><?= htmlspecialchars($data['alamat_domisili'] ?? $data['alamat_ktp'] ?? $data['alamat'] ?? '-') ?></td>
+                <th>Pasangan</th>
+                <td><?= htmlspecialchars($data['nama_pasangan'] ?? '-') ?> <?= !empty($data['pekerjaan_pasangan']) ? '(' . htmlspecialchars($data['pekerjaan_pasangan']) . ')' : '' ?></td>
+                <th>Tanggungan / Pinjaman Ke</th>
+                <td><?= (int)($data['jumlah_tanggungan'] ?? 0) ?> Org / Ke-<?= htmlspecialchars((string)($data['pinjaman_ke'] ?? '1')) ?></td>
             </tr>
             <tr>
-                <th>Jaminan</th>
-                <td colspan="3"><?= htmlspecialchars($agunan_desc) ?></td>
+                <th>Alamat Nasabah</th>
+                <td colspan="3"><?= htmlspecialchars($data['alamat_domisili'] ?: ($data['alamat_ktp'] ?? '-')) ?></td>
             </tr>
             <tr>
-                <th>Pekerjaan</th>
-                <td><?= htmlspecialchars($data['pekerjaan'] ?? $data['nama_usaha'] ?? '-') ?></td>
-                <th>Pinjaman Ke</th>
-                <td><?= htmlspecialchars((string)($data['pinjaman_ke'] ?? '1')) ?></td>
+                <th>Usaha & Alamat Usaha</th>
+                <td colspan="3"><?= htmlspecialchars(($data['nama_usaha'] ?? '-') . (!empty($data['alamat_usaha']) ? ' — ' . $data['alamat_usaha'] : '')) ?> (Lama: <?= htmlspecialchars($sisa_masa_kerja_tercetak) ?>)</td>
             </tr>
+        </table>
+    </div>
+
+    <!-- 3, 4, 5, 6, 9: Analisa Kesehatan Keuangan, Rincian Penghasilan, Usaha, Pengeluaran & RPC -->
+    <div class="section-box">
+        <div class="section-head gold">3–6 &amp; 9. Analisa Kesehatan Keuangan, Usaha, Pengeluaran &amp; Repayment Capacity</div>
+        <div class="financial-grid">
+            <div class="kpi">
+                <label>Keuntungan Bersih Usaha</label>
+                <strong>Rp <?= number_format((float)$monthly_income, 0, ',', '.') ?></strong>
+            </div>
+            <div class="kpi">
+                <label>Pendapatan Bersih / Bln</label>
+                <strong>Rp <?= number_format((float)$usahaPrintEval['pendapatan_bersih'], 0, ',', '.') ?></strong>
+            </div>
+            <div class="kpi">
+                <label>Repayment Capacity (75%)</label>
+                <strong>Rp <?= number_format((float)$remaining_capacity, 0, ',', '.') ?></strong>
+            </div>
+        </div>
+        <table class="budget-table">
+            <?php if ((float)($data['penghasilan_profil'] ?? 0) > 0): ?>
+            <tr>
+                <td><strong>Penghasilan Profil Nasabah (MASTER NASABAH)</strong></td>
+                <td style="text-align:right; font-weight:700;">Rp <?= number_format((float)$data['penghasilan_profil'], 0, ',', '.') ?></td>
+            </tr>
+            <?php endif; ?>
+            <?php if (!$is_pegawai): ?>
+            <tr>
+                <td><strong>4–5. Analisis Usaha:</strong> Omzet (Rp <?= number_format($usahaPrintEval['omzet_per_bulan'], 0, ',', '.') ?>) &minus; HPP (Rp <?= number_format($usahaPrintEval['hpp'], 0, ',', '.') ?>) &minus; TK (Rp <?= number_format($usahaPrintEval['biaya_tenaga_kerja'], 0, ',', '.') ?>) &minus; Ops (Rp <?= number_format($usahaPrintEval['biaya_operasional_usaha'], 0, ',', '.') ?>) &minus; Sewa (Rp <?= number_format($usahaPrintEval['biaya_sewa'], 0, ',', '.') ?>) &minus; Lain (Rp <?= number_format($usahaPrintEval['biaya_lainnya'], 0, ',', '.') ?>)</td>
+                <td style="text-align:right; font-weight:700;">Rp <?= number_format($usahaPrintEval['keuntungan_bersih_usaha'], 0, ',', '.') ?></td>
+            </tr>
+            <tr>
+                <td><strong>6. Pengeluaran Rutin:</strong> RT (Rp <?= number_format($usahaPrintEval['pengeluaran_rumah_tangga'], 0, ',', '.') ?>) + Listrik/Air (Rp <?= number_format($usahaPrintEval['pengeluaran_listrik_air'], 0, ',', '.') ?>) + Sosial (Rp <?= number_format($usahaPrintEval['pengeluaran_sosial_lain'], 0, ',', '.') ?>) + Angs. Lain (Rp <?= number_format($usahaPrintEval['pengeluaran_angsuran_bank'] + $usahaPrintEval['pengeluaran_angsuran_bawon'], 0, ',', '.') ?>)</td>
+                <td style="text-align:right; font-weight:700; color:#b91c1c;">Rp <?= number_format($usahaPrintEval['total_pengeluaran_rutin'], 0, ',', '.') ?></td>
+            </tr>
+            <tr>
+                <td><strong>Pendapatan Bersih (Keuntungan Usaha &minus; Pengeluaran Rutin)</strong></td>
+                <td style="text-align:right; font-weight:700;">Rp <?= number_format($usahaPrintEval['pendapatan_bersih'], 0, ',', '.') ?></td>
+            </tr>
+            <tr>
+                <td><strong>9. Repayment Capacity (75% &times; Pendapatan Bersih) vs Angsuran (<?= htmlspecialchars($sistem_angsuran_norm) ?>)</strong></td>
+                <td style="text-align:right; font-weight:700; color:<?= $remaining_capacity >= $monthly_installment ? '#15803d' : '#b91c1c' ?>;">
+                    Rp <?= number_format((float)$remaining_capacity, 0, ',', '.') ?> / Angsuran: Rp <?= number_format((float)$monthly_installment, 0, ',', '.') ?>
+                </td>
+            </tr>
+            <?php else: ?>
+            <tr>
+                <td>Penghasilan Tetap / Gaji &amp; Tunjangan</td>
+                <td style="text-align:right;">Rp <?= number_format((float)$monthly_income, 0, ',', '.') ?></td>
+            </tr>
+            <tr>
+                <td>Total Pengeluaran &amp; Cicilan Lain</td>
+                <td style="text-align:right;">Rp <?= number_format((float)$monthly_expense, 0, ',', '.') ?></td>
+            </tr>
+            <tr>
+                <td>Repayment Capacity vs Angsuran</td>
+                <td style="text-align:right;">Rp <?= number_format((float)$remaining_capacity, 0, ',', '.') ?> / Angsuran: Rp <?= number_format((float)$monthly_installment, 0, ',', '.') ?></td>
+            </tr>
+            <?php endif; ?>
+            <?php if (!empty($usahaPrintEval['validasi_catatan'])): ?>
+            <tr>
+                <td colspan="2" style="background:#fffbeb; color:#92400e; font-size:9.5px;">
+                    ⚠️ <?= htmlspecialchars(implode(' ', (array)$usahaPrintEval['validasi_catatan'])) ?>
+                </td>
+            </tr>
+            <?php endif; ?>
         </table>
     </div>
 
@@ -1311,79 +1410,168 @@ foreach ($signature_roles as $sig) {
         <div><?= $pengajuan_label ?></div>
     </div>
 
-    <!-- Rincian Pengajuan Kredit (2-column) -->
+    <!-- 7 & 8. Neraca Sebelum & Sesudah Kredit + 10. Data Jaminan + Struktur Kredit -->
+    <div class="section-box">
+        <div class="section-head light">7 &amp; 8. Neraca Keuangan (Sebelum &amp; Sesudah Kredit)</div>
+        <?php $nsb = $neracaPrintEval['sebelum']; $nss = $neracaPrintEval['sesudah']; ?>
+        <table class="detail-table" style="margin-bottom:8px;">
+            <thead>
+                <tr>
+                    <th>Komponen Neraca</th>
+                    <th style="text-align:right;">Sebelum Kredit</th>
+                    <th style="text-align:right;">Sesudah Kredit</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <th>Kas &amp; Tabungan</th>
+                    <td style="text-align:right;">Rp <?= number_format($nsb['kas'] + $nsb['tabungan'], 0, ',', '.') ?></td>
+                    <td style="text-align:right;">Rp <?= number_format($nss['kas'] + $nss['tabungan'], 0, ',', '.') ?></td>
+                </tr>
+                <tr>
+                    <th>Tanah &amp; Bangunan</th>
+                    <td style="text-align:right;">Rp <?= number_format($nsb['tanah'], 0, ',', '.') ?></td>
+                    <td style="text-align:right;">Rp <?= number_format($nss['tanah'], 0, ',', '.') ?></td>
+                </tr>
+                <tr>
+                    <th>Kendaraan</th>
+                    <td style="text-align:right;">Rp <?= number_format($nsb['kendaraan'], 0, ',', '.') ?></td>
+                    <td style="text-align:right;">Rp <?= number_format($nss['kendaraan'], 0, ',', '.') ?></td>
+                </tr>
+                <tr>
+                    <th>Stok Barang &amp; Aktiva Lainnya</th>
+                    <td style="text-align:right;">Rp <?= number_format($nsb['stok'] + $nsb['lainnya'], 0, ',', '.') ?></td>
+                    <td style="text-align:right;">Rp <?= number_format($nss['stok'] + $nss['lainnya'], 0, ',', '.') ?></td>
+                </tr>
+                <tr style="background:#f0fdf4; font-weight:700;">
+                    <th>TOTAL AKTIVA</th>
+                    <td style="text-align:right;">Rp <?= number_format($nsb['total_aktiva'], 0, ',', '.') ?></td>
+                    <td style="text-align:right;">Rp <?= number_format($nss['total_aktiva'], 0, ',', '.') ?></td>
+                </tr>
+                <tr>
+                    <th>Pajak, PBB &amp; Kewajiban Lain</th>
+                    <td style="text-align:right;">Rp <?= number_format($nsb['pajak_pbb'], 0, ',', '.') ?></td>
+                    <td style="text-align:right;">Rp <?= number_format($nss['pajak_pbb'], 0, ',', '.') ?></td>
+                </tr>
+                <tr>
+                    <th>Pinjaman Bank Lain</th>
+                    <td style="text-align:right;">Rp <?= number_format($nsb['pinjaman_bank_lain'], 0, ',', '.') ?></td>
+                    <td style="text-align:right;">Rp <?= number_format($nss['pinjaman_bank_lain'], 0, ',', '.') ?></td>
+                </tr>
+                <tr>
+                    <th>Pinjaman Bank Wonosobo</th>
+                    <td style="text-align:right;">Rp <?= number_format($nsb['pinjaman_bawon'], 0, ',', '.') ?></td>
+                    <td style="text-align:right;">Rp <?= number_format($nss['pinjaman_bawon'], 0, ',', '.') ?></td>
+                </tr>
+                <tr>
+                    <th>Modal Sendiri</th>
+                    <td style="text-align:right;">Rp <?= number_format((float)($nsb['modal'] ?? 0), 0, ',', '.') ?></td>
+                    <td style="text-align:right;">Rp <?= number_format((float)($nss['modal'] ?? 0), 0, ',', '.') ?></td>
+                </tr>
+                <tr style="background:#fef2f2; font-weight:700;">
+                    <th>TOTAL PASIVA</th>
+                    <td style="text-align:right;">Rp <?= number_format($nsb['total_pasiva'], 0, ',', '.') ?></td>
+                    <td style="text-align:right;">Rp <?= number_format($nss['total_pasiva'], 0, ',', '.') ?></td>
+                </tr>
+                <tr>
+                    <th>Selisih &amp; Status Neraca</th>
+                    <td style="text-align:right; font-weight:700; color:<?= $nsb['status'] === 'SEIMBANG' ? '#15803d' : '#b45309' ?>;">Rp <?= number_format($nsb['selisih'], 0, ',', '.') ?> (<?= htmlspecialchars($nsb['status']) ?>)</td>
+                    <td style="text-align:right; font-weight:700; color:<?= $nss['status'] === 'SEIMBANG' ? '#15803d' : '#b91c1c' ?>;">Rp <?= number_format($nss['selisih'], 0, ',', '.') ?> (<?= htmlspecialchars($nss['status']) ?>)</td>
+                </tr>
+                <?php if (!empty($nss['catatan']) && $nss['status'] !== 'SEIMBANG'): ?>
+                <tr>
+                    <td colspan="3" style="background:#fffbeb; color:#92400e; font-size:9.5px;">
+                        ⚠️ <?= htmlspecialchars(implode(' ', (array)$nss['catatan'])) ?>
+                    </td>
+                </tr>
+                <?php endif; ?>
+            </tbody>
+        </table>
+    </div>
+
+    <!-- 10. Data Jaminan & Rincian Pengajuan Kredit -->
     <div class="section-box">
         <div class="section-head light" style="font-size: 12px;">
-            <span style="text-decoration: underline;">Rincian Pengajuan Kredit</span>
+            <span>10. Data Jaminan &amp; Rincian Pengajuan Kredit</span>
         </div>
         <table class="rincian-table">
             <tr>
-                <th>Produk Kredit</th>
-                <td><?= htmlspecialchars($data['jenis_kredit'] ?? 'KK') ?></td>
+                <th>Produk / Jenis Pinjaman</th>
+                <td><?= htmlspecialchars(($data['jenis_kredit'] ?? 'KK') . (!empty($data['jenis_pinjaman']) ? ' — ' . $data['jenis_pinjaman'] : '')) ?></td>
             </tr>
             <tr>
-                <th>Tujuan Kredit</th>
-                <td><?= htmlspecialchars($data['tujuan_penggunaan'] ?? $data['tujuan_kredit'] ?? '-') ?></td>
+                <th>Tujuan &amp; Sektor Ekonomi</th>
+                <td><?= htmlspecialchars($data['tujuan_penggunaan'] ?? $data['tujuan_kredit'] ?? '-') ?> <?= !empty($data['sektor_ekonomi']) ? '(' . htmlspecialchars($data['sektor_ekonomi']) . ')' : '' ?></td>
             </tr>
             <tr>
-                <th>Plafon (Jumlah Kredit)</th>
-                <td class="val-highlight">Rp <?= number_format((float)($data['jumlah_kredit'] ?? 0), 0, ',', '.') ?></td>
+                <th>Plafon &amp; Tenor / Bunga</th>
+                <td class="val-highlight">Rp <?= number_format($loan_amount, 0, ',', '.') ?> &bull; <?= (int)$jangka_waktu ?> Bln &bull; <?= htmlspecialchars((string)($data['suku_bunga'] ?? '0')) ?>%/thn</td>
             </tr>
             <tr>
-                <th>Jangka Waktu</th>
-                <td><?= htmlspecialchars((string)($data['jangka_waktu'] ?? '-')) ?> Bulan</td>
+                <th>Sistem Angsuran &amp; Angsuran/Bln</th>
+                <td class="val-highlight"><?= htmlspecialchars($sistem_bunga_display) ?> &mdash; Rp <?= number_format((float)($monthly_installment ?? 0), 0, ',', '.') ?>/bln</td>
             </tr>
             <tr>
-                <th>Suku Bunga</th>
-                <td><?= htmlspecialchars((string)($data['suku_bunga'] ?? '0')) ?>% per tahun</td>
+                <th>Ringkasan Nilai Agunan</th>
+                <td>Pasar: Rp <?= number_format($total_collateral_pasar, 0, ',', '.') ?> | Taksasi: <strong>Rp <?= number_format($total_collateral, 0, ',', '.') ?></strong> | Likuidasi: Rp <?= number_format($total_collateral_likuidasi, 0, ',', '.') ?> (LTV: <?= number_format($ltv_ratio, 1) ?>%)</td>
             </tr>
             <tr>
-                <th>Sistem Bunga</th>
-                <td><?= htmlspecialchars($sistem_bunga_display) ?></td>
-            </tr>
-            <tr>
-                <th>Angsuran per Bulan</th>
-                <td class="val-highlight">Rp <?= number_format((float)($monthly_installment ?? 0), 0, ',', '.') ?></td>
-            </tr>
-            <tr>
-                <th>Grace Period</th>
-                <td><?= htmlspecialchars((string)($data['grace_period'] ?? '0')) ?> Bulan</td>
-            </tr>
-            <tr>
-                <th>Agunan / Jaminan</th>
+                <th>Objek Agunan</th>
                 <td><?= htmlspecialchars($agunan_desc) ?></td>
             </tr>
         </table>
     </div>
 
-    <!-- III. Hasil Analisa 6C -->
+    <!-- 11 & 12. Analisis 5C & Scoring Kredit -->
     <div class="section-box">
-        <div class="section-head light">III. Hasil Analisa 6C (Kelayakan Kredit)</div>
+        <div class="section-head light">11 &amp; 12. Analisis 5C / 6C &amp; Scoring Kredit (Bank Wonosobo)</div>
         <table class="score-table">
             <thead>
                 <tr>
-                    <th>Unsur Penilaian (6C)</th>
-                    <th>Skor Nilai</th>
-                    <th>Interpretasi / Keterangan</th>
+                    <th>Aspek Penilaian</th>
+                    <th>Skor</th>
+                    <th>Bobot</th>
+                    <th>Nilai Terbobot</th>
+                    <th>Keterangan / Rasio</th>
                 </tr>
             </thead>
             <tbody>
-                <?php foreach ($scoreRows as $item): ?>
-                    <?php $score = (int)($print_6c[$item['key']] ?? 0); ?>
+                <?php
+                $aspekMap = $scoringPrintEval['aspek'] ?? [];
+                $weightRows = [
+                    'character' => ['label' => 'Character', 'ratio' => $print_6c['catatan_character'] ?? '-'],
+                    'capacity' => ['label' => 'Capacity', 'ratio' => 'RPC/Angs: ' . number_format($scoringPrintEval['capacity_ratio'], 2) . '%'],
+                    'capital' => ['label' => 'Capital', 'ratio' => 'Aktiva/Hutang: ' . number_format($scoringPrintEval['capital_ratio'], 2) . '%'],
+                    'condition' => ['label' => 'Condition of Economy', 'ratio' => $print_6c['catatan_condition'] ?? '-'],
+                    'collateral' => ['label' => 'Collateral', 'ratio' => 'Taksasi/Plafon: ' . number_format($scoringPrintEval['collateral_ratio'], 2) . '%'],
+                ];
+                foreach ($weightRows as $wk => $wm):
+                    $as = $aspekMap[$wk] ?? ['nilai' => 0, 'bobot' => 0, 'skor' => 0];
+                ?>
                     <tr>
-                        <td><?= htmlspecialchars($item['label']) ?></td>
-                        <td><?= $score > 0 ? $score . ' / 5' : '-' ?></td>
-                        <td style="color: <?= $colorLabel6C($score) ?>"><?= $score > 0 ? htmlspecialchars($gradeLabel6C($score)) : '-' ?></td>
+                        <td><?= htmlspecialchars($wm['label']) ?></td>
+                        <td><?= $as['nilai'] > 0 ? $as['nilai'] . ' / 5' : '-' ?></td>
+                        <td><?= (int)$as['bobot'] ?>%</td>
+                        <td><?= number_format((float)$as['skor'], 2) ?></td>
+                        <td><?= htmlspecialchars($wm['ratio'] ?: $gradeLabel6C($as['nilai'])) ?></td>
                     </tr>
                 <?php endforeach; ?>
+                <?php $cScore = (int)($print_6c['constraint_score'] ?? 0); ?>
+                <tr>
+                    <td>Constraint (Pendukung)</td>
+                    <td><?= $cScore > 0 ? $cScore . ' / 5' : '-' ?></td>
+                    <td>-</td>
+                    <td>-</td>
+                    <td><?= $cScore > 0 ? htmlspecialchars($gradeLabel6C($cScore)) : '-' ?></td>
+                </tr>
             </tbody>
             <tfoot>
                 <tr>
-                    <th>TOTAL SKOR 6C :</th>
-                    <td><?= number_format((float)$analisa_6c_total, 1) ?> / 5.0</td>
+                    <th colspan="3">TOTAL SKOR TERBOBOT (5C) :</th>
+                    <td><strong><?= number_format((float)$analisa_6c_total, 2) ?> / 5.00</strong></td>
                     <td>
-                        <span style="color: <?= $analisa_6c_total >= 3 ? 'var(--bw-success)' : 'var(--bw-danger)' ?>; font-weight:700;">
-                            <?= $analisa_6c_total >= 3 ? '☑' : '☐' ?> <?= $kelayakan_kredit ?>
+                        <span style="color: <?= $kelayakan_kredit === 'LAYAK' ? 'var(--bw-success)' : 'var(--bw-danger)' ?>; font-weight:700;">
+                            ☑ <?= htmlspecialchars($kelayakan_kredit) ?>
                         </span>
                     </td>
                 </tr>
@@ -1413,11 +1601,11 @@ foreach ($signature_roles as $sig) {
             </tr>
             <tr>
                 <th>Status Kelayakan Pembayaran</th>
-                <td><strong><?= ($remaining_capacity ?? 0) > 0 ? 'LAYAK' : 'TIDAK LAYAK' ?></strong></td>
+                <td><strong><?= ($remaining_capacity >= $monthly_installment) ? 'LAYAK' : 'TIDAK LAYAK' ?></strong></td>
             </tr>
             <tr>
                 <th>Repayment Capacity</th>
-                <td>Rp <?= number_format((float)($data['repayment_capacity'] ?? $remaining_capacity ?? 0), 0, ',', '.') ?> / Angsuran: Rp <?= number_format((float)($monthly_installment ?? 0), 0, ',', '.') ?></td>
+                <td>Rp <?= number_format((float)$remaining_capacity, 0, ',', '.') ?> / Angsuran (<?= htmlspecialchars($sistem_angsuran_norm) ?>): Rp <?= number_format((float)($monthly_installment ?? 0), 0, ',', '.') ?></td>
             </tr>
             <tr>
                 <th>Rekomendasi Analis</th>

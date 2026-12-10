@@ -11,6 +11,8 @@ class SimpleXlsxReader
     private $zip;
     private $sharedStrings = [];
     private $sheetMap = []; // [sheetName => sheetXmlPath]
+    private $sheetStates = []; // [sheetName => 'visible'|'hidden'|'veryHidden']
+    private $refErrors = []; // [sheetName => ['H10', ...]]
 
     public function __construct(string $filePath)
     {
@@ -118,7 +120,10 @@ class SimpleXlsxReader
             }
             
             $targetPath = $rels[$rId] ?? "xl/worksheets/sheet{$idx}.xml";
-            $this->sheetMap[trim($name)] = ltrim($targetPath, '/');
+            $trimmedName = trim($name);
+            $this->sheetMap[$trimmedName] = ltrim($targetPath, '/');
+            $state = strtolower(trim((string) $s['state']));
+            $this->sheetStates[$trimmedName] = $state !== '' ? $state : 'visible';
             $idx++;
         }
     }
@@ -143,6 +148,34 @@ class SimpleXlsxReader
             }
         }
         return false;
+    }
+
+    /**
+     * Memeriksa apakah sheet berstatus hidden / veryHidden pada workbook
+     */
+    public function isSheetHidden(string $sheetName): bool
+    {
+        $search = mb_strtoupper(trim($sheetName));
+        foreach ($this->sheetStates as $name => $state) {
+            if (mb_strtoupper(trim($name)) === $search) {
+                return in_array($state, ['hidden', 'veryhidden'], true);
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Daftar referensi sel yang memiliki error #REF! pada sheet terakhir dibaca
+     */
+    public function getRefErrors(string $sheetName): array
+    {
+        $search = mb_strtoupper(trim($sheetName));
+        foreach ($this->refErrors as $name => $cells) {
+            if (mb_strtoupper(trim($name)) === $search) {
+                return $cells;
+            }
+        }
+        return [];
     }
 
     /**
@@ -182,6 +215,13 @@ class SimpleXlsxReader
                 $cellRef = (string) $c['r'];
                 $colLetters = preg_replace('/[0-9]/', '', $cellRef);
                 $colNum = $this->colLetterToNumber($colLetters);
+
+                $rawStr = isset($c->v) ? (string) $c->v : '';
+                if ((string) $c['t'] === 'e' && strtoupper(trim($rawStr)) === '#REF!') {
+                    $this->refErrors[$actualName][] = $cellRef;
+                } elseif (isset($c->f) && stripos((string) $c->f, '#REF!') !== false) {
+                    $this->refErrors[$actualName][] = $cellRef;
+                }
 
                 $val = $this->parseCellValue($c);
                 $rowData[$colNum] = $val;

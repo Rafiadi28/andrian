@@ -1128,8 +1128,8 @@ function fetch_data_analis_untuk_kepatuhan(PDO $pdo, $id_pengajuan) {
         $overrideInfo = getRepaymentOverrideInfo($pengajuan);
         $repayment = [
             'omzet_bulanan' => floatval($pengajuan['omset_per_bulan'] ?? 0),
-            'pengeluaran' => floatval($pengajuan['total_biaya_bulanan'] ?? 0),
-            'angsuran_lain' => floatval($pengajuan['angsuran_bank_lain'] ?? 0),
+            'pengeluaran' => floatval($pengajuan['total_pengeluaran_tetap'] ?? $pengajuan['biaya_operasional'] ?? 0),
+            'angsuran_lain' => floatval($pengajuan['cicilan_lain'] ?? 0),
             'repayment_capacity' => floatval($pengajuan['repayment_capacity'] ?? 0),
             'repayment_capacity_dihitung' => floatval($pengajuan['repayment_capacity_dihitung'] ?? $pengajuan['repayment_capacity'] ?? 0),
             'repayment_override_aktif' => $overrideInfo['aktif'],
@@ -1210,4 +1210,752 @@ function validate_data_analis_untuk_kepatuhan(PDO $pdo, $id_pengajuan) {
         $result['missing'][] = 'Terjadi error saat validasi: ' . $e->getMessage();
         return $result;
     }
+}
+
+// =========================================================================
+// UNIFIED BANK WONOSOBO FINANCIAL, INSTALLMENT, BALANCE SHEET & 5C ENGINE
+// =========================================================================
+
+/**
+ * Hitung usia debitur pada tanggal analisis (DATA AWAL NASABAH!D3:E5).
+ *
+ * @return array{tahun:?int,bulan:?int,hari:?int,label:string,label_panjang:string}
+ */
+function hitungUsiaPadaTanggal(?string $tanggalLahir, ?string $tanggalAnalisis = null): array
+{
+    $empty = ['tahun' => null, 'bulan' => null, 'hari' => null, 'label' => '-', 'label_panjang' => '-'];
+    $tglLahir = trim((string) ($tanggalLahir ?? ''));
+    if ($tglLahir === '' || $tglLahir === '0000-00-00') {
+        return $empty;
+    }
+    try {
+        $dob = new DateTime($tglLahir);
+        $refStr = trim((string) ($tanggalAnalisis ?? ''));
+        $ref = ($refStr !== '' && $refStr !== '0000-00-00') ? new DateTime($refStr) : new DateTime('today');
+        if ($dob > $ref) {
+            return $empty;
+        }
+        $diff = $dob->diff($ref);
+        return [
+            'tahun' => (int) $diff->y,
+            'bulan' => (int) $diff->m,
+            'hari' => (int) $diff->d,
+            'label' => $diff->y . ' Tahun',
+            'label_panjang' => $diff->y . ' TAHUN, ' . $diff->m . ' BULAN, ' . $diff->d . ' HARI',
+        ];
+    } catch (Throwable $e) {
+        return $empty;
+    }
+}
+
+/**
+ * Normalisasi nama sistem angsuran sesuai sheet komite Bank Wonosobo.
+ */
+function normalizeSistemAngsuran(?string $raw, string $jenisPinjaman = '', string $tujuan = ''): string
+{
+    $s = strtoupper(trim((string) ($raw ?? '')));
+    if ($s === 'TEMPO MENURUN' || strpos($s, 'TEMPO MENURUN') !== false) {
+        return 'TEMPO MENURUN';
+    }
+    if ($s === 'TEMPO' || strpos($s, 'TEMPO') !== false) {
+        return 'TEMPO';
+    }
+    if ($s === 'FLAT' || strpos($s, 'FLAT') !== false) {
+        return 'FLAT';
+    }
+    if ($s === 'ANUITAS' || strpos($s, 'ANUITAS') !== false || strpos($s, 'EFEKTIF') !== false) {
+        return 'ANUITAS';
+    }
+    $fallback = strtoupper(trim($jenisPinjaman . ' ' . $tujuan));
+    if (strpos($fallback, 'TEMPO MENURUN') !== false) {
+        return 'TEMPO MENURUN';
+    }
+    if (strpos($fallback, 'TEMPO') !== false) {
+        return 'TEMPO';
+    }
+    if (strpos($fallback, 'FLAT') !== false) {
+        return 'FLAT';
+    }
+    return 'ANUITAS';
+}
+
+/**
+ * Hitung angsuran kredit sesuai sistem masing-masing (ANUITAS, FLAT, TEMPO, TEMPO MENURUN).
+ * Tidak menyatukan semua sistem dalam satu rumus.
+ *
+ * @return array{
+ *   sistem_angsuran:string,
+ *   plafon:float,
+ *   suku_bunga_tahunan:float,
+ *   suku_bunga_bulanan_persen:float,
+ *   jangka_waktu:int,
+ *   jangka_tempo:int,
+ *   grace_period:int,
+ *   angsuran_pokok:float,
+ *   angsuran_bunga:float,
+ *   angsuran_bulanan:float,
+ *   angsuran_per_periode:float,
+ *   angsuran_grace:float,
+ *   total_bunga:float,
+ *   total_kewajiban:float,
+ *   catatan_rumus:string,
+ *   warnings:array<int,string>
+ * }
+ */
+function hitungAngsuranKredit(
+    float $plafon,
+    float $sukuBungaTahunan,
+    int $jangkaWaktuBulan,
+    string $sistemAngsuran = 'ANUITAS',
+    int $jangkaTempo = 1,
+    int $gracePeriod = 0
+): array {
+    $sistem = normalizeSistemAngsuran($sistemAngsuran);
+    $n = max(1, $jangkaWaktuBulan);
+    $tempo = max(1, $jangkaTempo);
+    $grace = max(0, min($gracePeriod, $n - 1));
+    $rBulan = ($sukuBungaTahunan / 100.0) / 12.0;
+    $warnings = [];
+
+    $angsuranPokok = 0.0;
+    $angsuranBunga = 0.0;
+    $angsuranBulanan = 0.0;
+    $angsuranPeriode = 0.0;
+    $angsuranGrace = 0.0;
+    $totalBunga = 0.0;
+    $totalKewajiban = 0.0;
+    $catatan = '';
+
+    if ($plafon <= 0 || $jangkaWaktuBulan <= 0) {
+        return [
+            'sistem_angsuran' => $sistem,
+            'plafon' => $plafon,
+            'suku_bunga_tahunan' => $sukuBungaTahunan,
+            'suku_bunga_bulanan_persen' => $rBulan * 100.0,
+            'jangka_waktu' => $jangkaWaktuBulan,
+            'jangka_tempo' => $tempo,
+            'grace_period' => $grace,
+            'angsuran_pokok' => 0.0,
+            'angsuran_bunga' => 0.0,
+            'angsuran_bulanan' => 0.0,
+            'angsuran_per_periode' => 0.0,
+            'angsuran_grace' => 0.0,
+            'total_bunga' => 0.0,
+            'total_kewajiban' => 0.0,
+            'catatan_rumus' => 'Data plafon atau jangka waktu belum diisi.',
+            'warnings' => [],
+        ];
+    }
+
+    switch ($sistem) {
+        case 'FLAT':
+            // Referensi: KOMITE FLAT & NERACA!AE26:AE28
+            // Angsuran Pokok = Plafon / Jangka Waktu; Angsuran Bunga = Plafon × Bunga Bulanan
+            $nEff = max(1, $n - $grace);
+            $jmlBayar = max(1, (int) ceil($nEff / $tempo));
+            $jmlGraceBayar = (int) floor($grace / $tempo);
+
+            $angsuranPokok = $plafon / $nEff;
+            $angsuranBunga = $plafon * $rBulan;
+            $angsuranBulanan = $angsuranPokok + $angsuranBunga;
+
+            $pokokPeriode = $plafon / $jmlBayar;
+            $bungaPeriode = $angsuranBunga * $tempo;
+            $angsuranPeriode = $pokokPeriode + $bungaPeriode;
+            $angsuranGrace = $bungaPeriode;
+
+            $totalBunga = ($angsuranBunga * $nEff) + ($angsuranBunga * $grace);
+            $totalKewajiban = $plafon + $totalBunga;
+            $catatan = 'FLAT: Pokok = Plafon / Tenor; Bunga = Plafon × (Bunga Tahunan / 12).';
+            break;
+
+        case 'TEMPO':
+            // Referensi: KOMITE TEMPO
+            // Bunga dibayar periodik selama tenor, pokok dibayar penuh pada saat jatuh tempo
+            $angsuranPokok = 0.0;
+            $angsuranBunga = $plafon * $rBulan;
+            $angsuranBulanan = $angsuranBunga;
+            $angsuranPeriode = $angsuranBunga * $tempo;
+            $totalBunga = $angsuranBunga * $n;
+            $totalKewajiban = $plafon + $totalBunga;
+            $catatan = 'TEMPO: Angsuran rutin berupa bunga (' . number_format($rBulan * 100, 2, ',', '.') . '%/bln); pokok Rp ' . number_format($plafon, 0, ',', '.') . ' dibayar saat jatuh tempo.';
+            break;
+
+        case 'TEMPO MENURUN':
+            // Referensi: TEMPO MENURUN
+            // Bunga = Bunga Bulanan × Sisa Pokok Bulan Sebelumnya; Jangka waktu maksimal 12 bulan
+            if ($n > 12) {
+                $warnings[] = 'Sistem TEMPO MENURUN maksimal jangka waktu 12 bulan sesuai ketentuan workbook.';
+            }
+            $angsuranPokok = 0.0;
+            $angsuranBunga = $plafon * $rBulan; // Bulan ke-1 (maksimal bunga)
+            $angsuranBulanan = $angsuranBunga;
+            $angsuranPeriode = $angsuranBunga * $tempo;
+            // Estimasi total bunga dengan asumsi penurunan pokok merata sebagai referensi proyeksi
+            $pokokRata = $plafon / $n;
+            $totalBungaEst = 0.0;
+            for ($m = 0; $m < $n; $m++) {
+                $sisaPrev = max(0.0, $plafon - ($pokokRata * $m));
+                $totalBungaEst += $sisaPrev * $rBulan;
+            }
+            $totalBunga = $totalBungaEst;
+            $totalKewajiban = $plafon + $totalBunga;
+            $catatan = 'TEMPO MENURUN: Bunga bulan berjalan = Bunga Bulanan × Pokok Bulan Sebelumnya (Maks. Angsuran Bunga Awal = ' . number_format($angsuranBunga, 0, ',', '.') . ').';
+            break;
+
+        case 'ANUITAS':
+        default:
+            // Referensi: KOMITE ANUITAS & DATA AWAL NASABAH!D16: =-PMT(B16/12, B15, B14)
+            $nEff = max(1, $n - $grace);
+            $jmlBayar = max(1, (int) ceil($nEff / $tempo));
+            $jmlGraceBayar = (int) floor($grace / $tempo);
+            $rPeriode = $rBulan * $tempo;
+
+            if ($rBulan > 0) {
+                $angsuranBulanan = ($plafon * $rBulan) / (1.0 - pow(1.0 + $rBulan, -$nEff));
+                $angsuranPeriode = ($plafon * $rPeriode) / (1.0 - pow(1.0 + $rPeriode, -$jmlBayar));
+            } else {
+                $angsuranBulanan = $plafon / $nEff;
+                $angsuranPeriode = $plafon / $jmlBayar;
+            }
+            $angsuranBunga = $plafon * $rBulan; // Bulan 1
+            $angsuranPokok = $angsuranBulanan - $angsuranBunga; // Bulan 1
+            $angsuranGrace = $plafon * $rPeriode;
+
+            $totalKewajiban = ($angsuranPeriode * $jmlBayar) + ($angsuranGrace * $jmlGraceBayar);
+            $totalBunga = max(0.0, $totalKewajiban - $plafon);
+            $catatan = 'ANUITAS: PMT(Bunga/12, Tenor, Plafon).';
+            break;
+    }
+
+    return [
+        'sistem_angsuran' => $sistem,
+        'plafon' => round($plafon, 2),
+        'suku_bunga_tahunan' => round($sukuBungaTahunan, 4),
+        'suku_bunga_bulanan_persen' => round($rBulan * 100.0, 4),
+        'jangka_waktu' => $jangkaWaktuBulan,
+        'jangka_tempo' => $tempo,
+        'grace_period' => $grace,
+        'angsuran_pokok' => round($angsuranPokok, 2),
+        'angsuran_bunga' => round($angsuranBunga, 2),
+        'angsuran_bulanan' => round($angsuranBulanan, 2),
+        'angsuran_per_periode' => round($angsuranPeriode, 2),
+        'angsuran_grace' => round($angsuranGrace, 2),
+        'total_bunga' => round($totalBunga, 2),
+        'total_kewajiban' => round($totalKewajiban, 2),
+        'catatan_rumus' => $catatan,
+        'warnings' => $warnings,
+    ];
+}
+
+/**
+ * Hitung analisis usaha, pengeluaran rutin, pendapatan bersih, dan repayment capacity secara terpadu.
+ * Memisahkan secara tegas: Penghasilan Profil, Omzet Usaha, Keuntungan Bersih Usaha,
+ * Pendapatan Bersih Setelah Pengeluaran, dan Repayment Capacity.
+ *
+ * @return array<string, mixed>
+ */
+function hitungAnalisisUsahaDanRepayment(array $row, ?PDO $pdo = null): array
+{
+    $jenisPek = normalizeJenisPekerjaan((string) ($row['jenis_pekerjaan'] ?? 'umum'));
+    $isPegawai = in_array($jenisPek, ['pppk', 'perangkat_desa'], true);
+
+    $penghasilanProfil = isset($row['penghasilan_profil']) && $row['penghasilan_profil'] !== '' && $row['penghasilan_profil'] !== null
+        ? (float) $row['penghasilan_profil']
+        : null;
+
+    $omzet = (float) ($row['omset_per_bulan'] ?? 0);
+    $pendapatanLain = (float) ($row['pendapatan_lain'] ?? 0);
+
+    // Rincian biaya usaha
+    $hpp = (float) ($row['biaya_bahan_baku'] ?? 0);
+    $biayaTk = (float) ($row['biaya_gaji'] ?? 0);
+    $biayaOpsUsaha = (float) ($row['biaya_operasional_usaha'] ?? 0);
+    $biayaSewa = (float) ($row['biaya_sewa'] ?? 0);
+    $biayaListrik = (float) ($row['biaya_listrik'] ?? 0);
+    $biayaAir = (float) ($row['biaya_air'] ?? 0);
+    $biayaTransport = (float) ($row['biaya_transportasi'] ?? 0);
+    $biayaLain = (float) ($row['biaya_lainnya'] ?? 0);
+
+    $sumRincianBiaya = $hpp + $biayaTk + $biayaOpsUsaha + $biayaSewa + $biayaListrik + $biayaAir + $biayaTransport + $biayaLain;
+    $biayaOpsStored = (float) ($row['biaya_operasional'] ?? 0);
+    if ($sumRincianBiaya <= 0 && $biayaOpsStored > 0) {
+        $totalBiayaUsaha = $biayaOpsStored;
+        $biayaOpsUsaha = $biayaOpsStored;
+    } else {
+        $totalBiayaUsaha = $sumRincianBiaya;
+    }
+
+    if ($isPegawai) {
+        $totalPendapatanUsaha = $omzet + ($jenisPek === 'perangkat_desa' ? 0.0 : $pendapatanLain);
+        $keuntunganBersihUsaha = $totalPendapatanUsaha;
+    } else {
+        $totalPendapatanUsaha = $omzet + $pendapatanLain;
+        $keuntunganBersihUsaha = $totalPendapatanUsaha - $totalBiayaUsaha;
+    }
+
+    // Pengeluaran rutin per bulan
+    $pengRt = (float) ($row['pengeluaran_rumah_tangga'] ?? 0);
+    $pengListrikAir = (float) ($row['pengeluaran_listrik_air'] ?? 0);
+    $pengSosial = (float) ($row['pengeluaran_sosial_lain'] ?? 0);
+    $pengAngsuranBank = (float) ($row['cicilan_lain'] ?? 0);
+    $pengAngsuranBawon = (float) ($row['angsuran_bank_wonosobo_existing'] ?? 0);
+
+    $sumRincianPengeluaran = $pengRt + $pengListrikAir + $pengSosial + $pengAngsuranBank + $pengAngsuranBawon;
+    $biayaHidupStored = (float) ($row['biaya_hidup'] ?? 0);
+    $totalTetapStored = (float) ($row['total_pengeluaran_tetap'] ?? 0);
+
+    if ($pengRt == 0 && $pengListrikAir == 0 && $pengSosial == 0 && $biayaHidupStored > 0) {
+        // Legacy fallback when itemized routine expenses weren't saved
+        $pengRt = $biayaHidupStored;
+        $sumRincianPengeluaran = $biayaHidupStored + $pengAngsuranBank + $pengAngsuranBawon;
+    }
+    $totalPengeluaranRutin = $sumRincianPengeluaran > 0 ? $sumRincianPengeluaran : $totalTetapStored;
+
+    $pendapatanBersih = $keuntunganBersihUsaha - $totalPengeluaranRutin;
+
+    // Master parameter repayment
+    $idPengajuan = (int) ($row['id_pengajuan'] ?? 0);
+    $persenRpc = 75.0;
+    $dasarRpc = $isPegawai ? 'gaji_bersih' : 'net_cashflow';
+    if ($pdo instanceof PDO) {
+        $cfg = getRepaymentParameterConfig($pdo, $jenisPek, $idPengajuan > 0 ? ['idPengajuan' => $idPengajuan] : []);
+        $persenRpc = (float) ($cfg['persen_maks_angsuran'] ?? 75.0);
+        $dasarRpc = (string) ($cfg['dasar_perhitungan'] ?? $dasarRpc);
+    } elseif ($jenisPek === 'pppk') {
+        $persenRpc = 95.0;
+    }
+
+    $basisAmount = resolveRepaymentBasisAmount($dasarRpc, [
+        'net_cashflow' => $pendapatanBersih,
+        'gaji_bersih' => $omzet,
+        'pendapatan' => $totalPendapatanUsaha,
+        'laba_bersih' => $keuntunganBersihUsaha,
+    ]);
+    $rpcDihitung = max(0.0, round($basisAmount * ($persenRpc / 100.0), 2));
+
+    $overrideAktif = !empty($row['repayment_override_aktif']) && (int) $row['repayment_override_aktif'] === 1;
+    $rpcEfektif = $overrideAktif && isset($row['repayment_override_nilai'])
+        ? (float) $row['repayment_override_nilai']
+        : $rpcDihitung;
+
+    // Validasi perbedaan antara Penghasilan Profil Nasabah vs Hasil Analisis Usaha
+    $validasiCatatan = [];
+    if ($penghasilanProfil !== null && $penghasilanProfil > 0 && !$isPegawai) {
+        $selisihLaba = abs($penghasilanProfil - $keuntunganBersihUsaha);
+        $selisihNet = abs($penghasilanProfil - $pendapatanBersih);
+        if ($selisihLaba > 1000 && $selisihNet > 1000) {
+            $validasiCatatan[] = sprintf(
+                'Penghasilan Profil Nasabah (Rp %s) berbeda dengan Keuntungan Bersih Usaha (Rp %s) dan Pendapatan Bersih (Rp %s). Keduanya dipertahankan sesuai sumber masing-masing.',
+                number_format($penghasilanProfil, 0, ',', '.'),
+                number_format($keuntunganBersihUsaha, 0, ',', '.'),
+                number_format($pendapatanBersih, 0, ',', '.')
+            );
+        }
+    }
+
+    return [
+        'jenis_pekerjaan' => $jenisPek,
+        'is_pegawai' => $isPegawai,
+        'penghasilan_profil' => $penghasilanProfil,
+        'omzet_per_bulan' => round($omzet, 2),
+        'pendapatan_lain' => round($pendapatanLain, 2),
+        'total_pendapatan_kotor' => round($totalPendapatanUsaha, 2),
+        'hpp' => round($hpp, 2),
+        'biaya_tenaga_kerja' => round($biayaTk, 2),
+        'biaya_operasional_usaha' => round($biayaOpsUsaha, 2),
+        'biaya_sewa' => round($biayaSewa, 2),
+        'biaya_listrik' => round($biayaListrik, 2),
+        'biaya_air' => round($biayaAir, 2),
+        'biaya_transportasi' => round($biayaTransport, 2),
+        'biaya_lainnya' => round($biayaLain, 2),
+        'total_biaya_usaha' => round($totalBiayaUsaha, 2),
+        'keuntungan_bersih_usaha' => round($keuntunganBersihUsaha, 2),
+        'pengeluaran_rumah_tangga' => round($pengRt, 2),
+        'pengeluaran_listrik_air' => round($pengListrikAir, 2),
+        'pengeluaran_sosial_lain' => round($pengSosial, 2),
+        'pengeluaran_angsuran_bank' => round($pengAngsuranBank, 2),
+        'pengeluaran_angsuran_bawon' => round($pengAngsuranBawon, 2),
+        'total_pengeluaran_rutin' => round($totalPengeluaranRutin, 2),
+        'pendapatan_bersih' => round($pendapatanBersih, 2),
+        'persen_repayment' => $persenRpc,
+        'dasar_repayment' => $dasarRpc,
+        'repayment_capacity_dihitung' => $rpcDihitung,
+        'repayment_capacity' => round($rpcEfektif, 2),
+        'repayment_override_aktif' => $overrideAktif,
+        'validasi_catatan' => $validasiCatatan,
+    ];
+}
+
+/**
+ * Rekonstruksi logika akuntansi Neraca Sebelum & Sesudah Kredit.
+ * Aturan ketat:
+ * - Modal tidak boleh dijadikan angka penyeimbang otomatis.
+ * - Kewajiban tidak boleh dihilangkan.
+ * - Dana kredit tidak boleh dihitung dua kali.
+ * - Pembelian aset (mis. tanah) tidak otomatis masuk Kas, dan wajib memiliki nilai + bukti transaksi.
+ * - Status SEIMBANG hanya jika valid, seimbang, dan seluruh komponen terverifikasi.
+ *
+ * @return array<string, mixed>
+ */
+function hitungNeracaSebelumDanSesudah(array $n, float $plafonBaru = 0.0, string $tujuanKredit = ''): array
+{
+    // 1. NERACA SEBELUM KREDIT
+    $kasSeb = (float) ($n['aktiva_kas'] ?? 0);
+    $tabSeb = (float) ($n['aktiva_tabungan'] ?? 0);
+    $tanahSeb = (float) ($n['aktiva_tanah'] ?? 0);
+    $kendSeb = (float) ($n['aktiva_kendaraan'] ?? 0);
+    $stokSeb = (float) ($n['aktiva_stok'] ?? 0);
+    $lainSeb = (float) ($n['aktiva_lainnya'] ?? 0);
+    $totAktivaSeb = $kasSeb + $tabSeb + $tanahSeb + $kendSeb + $stokSeb + $lainSeb;
+
+    $pajakSeb = (float) ($n['pasiva_hutang_lain'] ?? 0);
+    $bankLainSeb = (float) ($n['pasiva_hutang_bank'] ?? 0);
+    $bawonSeb = (float) ($n['pasiva_hutang_bawon'] ?? 0);
+    $totKewajibanSeb = $pajakSeb + $bankLainSeb + $bawonSeb;
+
+    $modalSebExplicit = array_key_exists('modal_sebelum_input', $n) && $n['modal_sebelum_input'] !== null && $n['modal_sebelum_input'] !== ''
+        ? (float) $n['modal_sebelum_input']
+        : null;
+    $modalSebStored = isset($n['pasiva_modal']) && $n['pasiva_modal'] !== null && $n['pasiva_modal'] !== ''
+        ? (float) $n['pasiva_modal']
+        : null;
+
+    $modalSeb = $modalSebExplicit ?? $modalSebStored;
+    $totPasivaSeb = $totKewajibanSeb + ($modalSeb ?? 0.0);
+    $selisihSeb = $totAktivaSeb - $totPasivaSeb;
+
+    $notesSeb = [];
+    if ($modalSeb === null && $totAktivaSeb > 0) {
+        $statusSeb = 'DATA BELUM LENGKAP';
+        $notesSeb[] = 'Modal sendiri sebelum kredit belum diisi secara eksplisit.';
+    } elseif ($totAktivaSeb == 0 && $totPasivaSeb == 0) {
+        $statusSeb = 'DATA BELUM LENGKAP';
+        $notesSeb[] = 'Data neraca sebelum kredit masih kosong.';
+    } elseif (abs($selisihSeb) <= 1.0) {
+        $statusSeb = 'SEIMBANG';
+    } else {
+        $statusSeb = 'TIDAK SEIMBANG';
+        $notesSeb[] = 'Selisih Neraca Sebelum Kredit: Rp ' . number_format($selisihSeb, 0, ',', '.');
+    }
+
+    // 2. REKONSTRUKSI TRANSAKSI KREDIT -> NERACA SESUDAH KREDIT
+    $pencairan = isset($n['pencairan_kredit']) && (float) $n['pencairan_kredit'] > 0
+        ? (float) $n['pencairan_kredit']
+        : $plafonBaru;
+
+    $penggunaan = strtoupper(trim((string) ($n['penggunaan_dana_kredit'] ?? '')));
+    if ($penggunaan === '' && $tujuanKredit !== '') {
+        $tUp = strtoupper($tujuanKredit);
+        if (strpos($tUp, 'TANAH') !== false || strpos($tUp, 'RUMAH') !== false || strpos($tUp, 'BANGUNAN') !== false) {
+            $penggunaan = 'PEMBELIAN_TANAH';
+        } elseif (strpos($tUp, 'KENDARAAN') !== false || strpos($tUp, 'MOBIL') !== false || strpos($tUp, 'MOTOR') !== false) {
+            $penggunaan = 'PEMBELIAN_KENDARAAN';
+        } elseif (strpos($tUp, 'LUNAS') !== false || strpos($tUp, 'TAKE OVER') !== false) {
+            $penggunaan = 'PELUNASAN_HUTANG';
+        } elseif (strpos($tUp, 'MODAL KERJA') !== false || strpos($tUp, 'STOK') !== false || strpos($tUp, 'DAGANG') !== false) {
+            $penggunaan = 'MODAL_KERJA';
+        } elseif (strpos($tUp, 'KONSUM') !== false) {
+            $penggunaan = 'KONSUMTIF_LAINNYA';
+        } else {
+            $penggunaan = 'BELUM_DITENTUKAN';
+        }
+    }
+
+    $hargaAset = isset($n['harga_aset_dibeli']) && $n['harga_aset_dibeli'] !== null && $n['harga_aset_dibeli'] !== ''
+        ? (float) $n['harga_aset_dibeli']
+        : null;
+    $buktiAda = !empty($n['bukti_transaksi_ada']) && (int) $n['bukti_transaksi_ada'] === 1;
+    $perubahanModal = (float) ($n['perubahan_modal_sesudah'] ?? 0);
+
+    // Cek apakah kolom sesudah diisi manual secara eksplisit
+    $hasManualSesudah = isset($n['aktiva_kas_sesudah']) && $n['aktiva_kas_sesudah'] !== null && $n['aktiva_kas_sesudah'] !== '';
+
+    $notesSes = [];
+    $dataLengkapSes = true;
+
+    if ($hasManualSesudah) {
+        $kasSes = (float) ($n['aktiva_kas_sesudah'] ?? $kasSeb);
+        $tabSes = (float) ($n['aktiva_tabungan_sesudah'] ?? $tabSeb);
+        $tanahSes = (float) ($n['aktiva_tanah_sesudah'] ?? $tanahSeb);
+        $kendSes = (float) ($n['aktiva_kendaraan_sesudah'] ?? $kendSeb);
+        $stokSes = (float) ($n['aktiva_stok_sesudah'] ?? $stokSeb);
+        $lainSes = (float) ($n['aktiva_lainnya_sesudah'] ?? $lainSeb);
+
+        $pajakSes = (float) ($n['pasiva_hutang_lain_sesudah'] ?? $pajakSeb);
+        $bankLainSes = (float) ($n['pasiva_hutang_bank_sesudah'] ?? $bankLainSeb);
+        $bawonSes = isset($n['pasiva_pinjaman_bawon_sesudah']) && $n['pasiva_pinjaman_bawon_sesudah'] !== null
+            ? (float) $n['pasiva_pinjaman_bawon_sesudah']
+            : ($bawonSeb + $pencairan);
+    } else {
+        // Rekonstruksi otomatis dari Neraca Awal + Transaksi Kredit yang terverifikasi
+        $kasSes = $kasSeb;
+        $tabSes = $tabSeb;
+        $tanahSes = $tanahSeb;
+        $kendSes = $kendSeb;
+        $stokSes = $stokSeb;
+        $lainSes = $lainSeb;
+
+        $pajakSes = $pajakSeb;
+        $bankLainSes = $bankLainSeb;
+        $bawonSes = $bawonSeb + $pencairan;
+
+        if ($pencairan > 0) {
+            if ($penggunaan === 'PEMBELIAN_TANAH' || $penggunaan === 'PEMBELIAN_ASET') {
+                if ($hargaAset !== null && $hargaAset > 0 && $buktiAda) {
+                    $tanahSes += $hargaAset;
+                    $sisaDana = $pencairan - $hargaAset;
+                    if ($sisaDana > 0) {
+                        $tabSes += $sisaDana;
+                    } elseif ($sisaDana < 0) {
+                        // Kekurangan dana diambil dari tabungan/kas jika cukup
+                        $kurang = abs($sisaDana);
+                        if ($tabSes >= $kurang) {
+                            $tabSes -= $kurang;
+                        } else {
+                            $sisaKurang = $kurang - $tabSes;
+                            $tabSes = 0.0;
+                            $kasSes -= $sisaKurang;
+                        }
+                    }
+                } else {
+                    $dataLengkapSes = false;
+                    $notesSes[] = 'Pembelian tanah/aset dari kredit Rp ' . number_format($pencairan, 0, ',', '.') . ' belum memiliki harga aset terverifikasi dan/atau bukti transaksi. Dana tidak otomatis ditambahkan ke Kas.';
+                }
+            } elseif ($penggunaan === 'PEMBELIAN_KENDARAAN') {
+                if ($hargaAset !== null && $hargaAset > 0 && $buktiAda) {
+                    $kendSes += $hargaAset;
+                    $sisaDana = $pencairan - $hargaAset;
+                    if ($sisaDana > 0) $tabSes += $sisaDana;
+                } else {
+                    $dataLengkapSes = false;
+                    $notesSes[] = 'Pembelian kendaraan dari kredit belum memiliki harga aset & bukti transaksi lengkap.';
+                }
+            } elseif ($penggunaan === 'MODAL_KERJA') {
+                if ($hargaAset !== null && $hargaAset > 0) {
+                    $stokSes += $hargaAset;
+                    if ($pencairan > $hargaAset) {
+                        $kasSes += ($pencairan - $hargaAset);
+                    }
+                } else {
+                    $kasSes += $pencairan;
+                }
+            } elseif ($penggunaan === 'PELUNASAN_HUTANG') {
+                $bayarHutang = ($hargaAset !== null && $hargaAset > 0) ? $hargaAset : min($bankLainSeb, $pencairan);
+                $bankLainSes = max(0.0, $bankLainSeb - $bayarHutang);
+                if ($pencairan > $bayarHutang) {
+                    $kasSes += ($pencairan - $bayarHutang);
+                }
+            } elseif ($penggunaan === 'TUNAI_KAS_TABUNGAN') {
+                $tabSes += $pencairan;
+            } else {
+                $dataLengkapSes = false;
+                $notesSes[] = 'Penggunaan dana kredit (' . ($penggunaan ?: 'BELUM DITENTUKAN') . ') belum terverifikasi penambahannya ke pos aktiva atau perubahan modal.';
+            }
+        }
+    }
+
+    // Validasi khusus untuk pembelian tanah/aset agar tidak pernah seimbang semu
+    if (($penggunaan === 'PEMBELIAN_TANAH' || $penggunaan === 'PEMBELIAN_ASET') && $pencairan > 0) {
+        $deltaTanah = $tanahSes - $tanahSeb;
+        if (!$buktiAda || ($hargaAset === null || $hargaAset <= 0) || $deltaTanah <= 0) {
+            $dataLengkapSes = false;
+            $msg = 'Tujuan kredit pembelian tanah Rp ' . number_format($pencairan, 0, ',', '.') . ': ';
+            if ($deltaTanah <= 0) {
+                $msg .= 'penambahan nilai aktiva tanah belum dimasukkan ke proyeksi aktiva sesudah kredit; ';
+            }
+            if ($hargaAset === null || $hargaAset <= 0) {
+                $msg .= 'data harga pembelian belum terisi; ';
+            }
+            if (!$buktiAda) {
+                $msg .= 'bukti transaksi belum tersedia.';
+            }
+            if (!in_array(trim($msg), $notesSes, true)) {
+                $notesSes[] = trim($msg);
+            }
+        }
+    }
+
+    // Modal sesudah kredit TIDAK boleh dijadikan angka penyeimbang otomatis!
+    $modalSes = ($modalSeb ?? 0.0) + $perubahanModal;
+    // Deteksi jika modal tersimpan di DB/Excel lebih kecil atau berbeda dari modal awal + perubahan modal (indikasi plug)
+    if (isset($n['pasiva_modal_sesudah']) && $n['pasiva_modal_sesudah'] !== null && $n['pasiva_modal_sesudah'] !== '') {
+        $storedModalSes = (float) $n['pasiva_modal_sesudah'];
+        if ($modalSeb !== null && abs($storedModalSes - $modalSes) > 1.0 && abs($perubahanModal) < 1.0) {
+            $notesSes[] = sprintf(
+                'Peringatan Audit: Modal sesudah kredit tersimpan (Rp %s) berbeda dengan Modal Awal + Perubahan Modal (Rp %s) — terindikasi sebagai angka penyeimbang otomatis.',
+                number_format($storedModalSes, 0, ',', '.'),
+                number_format($modalSes, 0, ',', '.')
+            );
+        }
+    }
+
+    $totAktivaSes = $kasSes + $tabSes + $tanahSes + $kendSes + $stokSes + $lainSes;
+    $totKewajibanSes = $pajakSes + $bankLainSes + $bawonSes;
+    $totPasivaSes = $totKewajibanSes + $modalSes;
+    $selisihSes = $totAktivaSes - $totPasivaSes;
+
+    if (!$dataLengkapSes || $modalSeb === null) {
+        $statusSes = 'DATA BELUM LENGKAP';
+    } elseif (abs($selisihSes) <= 1.0 && $statusSeb === 'SEIMBANG') {
+        $statusSes = 'SEIMBANG';
+    } else {
+        $statusSes = 'TIDAK SEIMBANG';
+        $notesSes[] = 'Total Aktiva Sesudah Kredit (Rp ' . number_format($totAktivaSes, 0, ',', '.') . ') ≠ Total Pasiva Sesudah Kredit (Rp ' . number_format($totPasivaSes, 0, ',', '.') . '). Selisih: Rp ' . number_format($selisihSes, 0, ',', '.');
+    }
+
+    return [
+        'sebelum' => [
+            'kas' => round($kasSeb, 2),
+            'tabungan' => round($tabSeb, 2),
+            'tanah' => round($tanahSeb, 2),
+            'kendaraan' => round($kendSeb, 2),
+            'stok' => round($stokSeb, 2),
+            'lainnya' => round($lainSeb, 2),
+            'total_aktiva' => round($totAktivaSeb, 2),
+            'pajak_pbb' => round($pajakSeb, 2),
+            'pinjaman_bank_lain' => round($bankLainSeb, 2),
+            'pinjaman_bawon' => round($bawonSeb, 2),
+            'total_kewajiban' => round($totKewajibanSeb, 2),
+            'modal' => $modalSeb !== null ? round($modalSeb, 2) : null,
+            'total_pasiva' => round($totPasivaSeb, 2),
+            'selisih' => round($selisihSeb, 2),
+            'status' => $statusSeb,
+            'catatan' => $notesSeb,
+        ],
+        'sesudah' => [
+            'kas' => round($kasSes, 2),
+            'tabungan' => round($tabSes, 2),
+            'tanah' => round($tanahSes, 2),
+            'kendaraan' => round($kendSes, 2),
+            'stok' => round($stokSes, 2),
+            'lainnya' => round($lainSes, 2),
+            'total_aktiva' => round($totAktivaSes, 2),
+            'pajak_pbb' => round($pajakSes, 2),
+            'pinjaman_bank_lain' => round($bankLainSes, 2),
+            'pinjaman_bawon' => round($bawonSes, 2),
+            'total_kewajiban' => round($totKewajibanSes, 2),
+            'modal' => round($modalSes, 2),
+            'perubahan_modal' => round($perubahanModal, 2),
+            'total_pasiva' => round($totPasivaSes, 2),
+            'selisih' => round($selisihSes, 2),
+            'status' => $statusSes,
+            'catatan' => $notesSes,
+            'pencairan_kredit' => round($pencairan, 2),
+            'penggunaan_dana_kredit' => $penggunaan,
+            'harga_aset_dibeli' => $hargaAset,
+            'bukti_transaksi_ada' => $buktiAda,
+        ],
+    ];
+}
+
+/**
+ * Penilaian 5C & Scoring sesuai sheet `6 C` dan `SCORE` Bank Wonosobo.
+ * Bobot resmi sheet SCORE:
+ * - Character: 20%
+ * - Capacity: 30% (dari rasio Repayment Capacity / Angsuran × 100)
+ * - Capital: 20% (dari rasio Total Asset / Total Hutang × 100)
+ * - Condition of Economy: 10%
+ * - Collateral: 20% (dari rasio Nilai Taksasi Jaminan / Plafond × 100)
+ *
+ * @return array<string, mixed>
+ */
+function hitungScoring5CBankWonosobo(array $params): array
+{
+    $charScore = isset($params['character_score']) ? (int) round((float) $params['character_score']) : 0;
+    if (!empty($params['character_items']) && is_array($params['character_items'])) {
+        $vals = array_values(array_filter(array_map('intval', $params['character_items']), static fn($v) => $v >= 1 && $v <= 5));
+        if (!empty($vals)) {
+            $charScore = (int) round(array_sum($vals) / count($vals));
+        }
+    }
+    $charScore = max(1, min(5, $charScore ?: 4));
+
+    $condScore = isset($params['condition_score']) ? (int) round((float) $params['condition_score']) : 0;
+    if (!empty($params['condition_items']) && is_array($params['condition_items'])) {
+        $vals = array_values(array_filter(array_map('intval', $params['condition_items']), static fn($v) => $v >= 1 && $v <= 5));
+        if (!empty($vals)) {
+            $condScore = (int) round(array_sum($vals) / count($vals));
+        }
+    }
+    $condScore = max(1, min(5, $condScore ?: 4));
+
+    // Capacity ratio & score (SCORE!D11:F15)
+    $rpc = (float) ($params['repayment_capacity'] ?? 0);
+    $angsuran = (float) ($params['angsuran'] ?? 0);
+    $capRatio = ($angsuran > 0) ? round(($rpc / $angsuran) * 100.0, 2) : 0.0;
+    if ($angsuran > 0) {
+        if ($capRatio >= 150.0) $capScore = 5;
+        elseif ($capRatio >= 125.0) $capScore = 4;
+        elseif ($capRatio >= 100.0) $capScore = 3;
+        elseif ($capRatio >= 75.0) $capScore = 2;
+        else $capScore = 1;
+    } else {
+        $capScore = max(1, min(5, (int) ($params['capacity_score'] ?? 1)));
+    }
+
+    // Capital ratio & score (SCORE!H11:I15)
+    $totalAsset = (float) ($params['total_aktiva'] ?? 0);
+    $totalHutang = (float) ($params['total_hutang'] ?? 0);
+    if ($totalHutang > 0) {
+        $capitalRatio = round(($totalAsset / $totalHutang) * 100.0, 2);
+        if ($capitalRatio >= 500.0) $capitalScore = 5;
+        elseif ($capitalRatio >= 400.0) $capitalScore = 4;
+        elseif ($capitalRatio >= 300.0) $capitalScore = 3;
+        elseif ($capitalRatio >= 200.0) $capitalScore = 2;
+        else $capitalScore = 1;
+    } elseif ($totalAsset > 0) {
+        $capitalRatio = 999.0;
+        $capitalScore = 5;
+    } else {
+        $capitalRatio = 0.0;
+        $capitalScore = max(1, min(5, (int) ($params['capital_score'] ?? 1)));
+    }
+
+    // Collateral ratio & score (SCORE!L11:M15)
+    $nilaiTaksasi = (float) ($params['nilai_taksasi_jaminan'] ?? 0);
+    $plafon = (float) ($params['plafon'] ?? 0);
+    $collRatio = ($plafon > 0) ? round(($nilaiTaksasi / $plafon) * 100.0, 2) : 0.0;
+    if ($plafon > 0) {
+        if ($collRatio >= 150.0) $collScore = 5;
+        elseif ($collRatio >= 125.0) $collScore = 4;
+        elseif ($collRatio >= 100.0) $collScore = 3;
+        elseif ($collRatio >= 75.0) $collScore = 2;
+        else $collScore = 1;
+    } else {
+        $collScore = max(1, min(5, (int) ($params['collateral_score'] ?? 1)));
+    }
+
+    $wChar = round($charScore * 0.20, 2);
+    $wCap = round($capScore * 0.30, 2);
+    $wCapital = round($capitalScore * 0.20, 2);
+    $wCond = round($condScore * 0.10, 2);
+    $wColl = round($collScore * 0.20, 2);
+    $weightedTotal = round($wChar + $wCap + $wCapital + $wCond + $wColl, 2);
+
+    // Kategori keputusan sesuai tabel SCORE!L18:M22
+    if ($weightedTotal >= 4.95) {
+        $keputusan = 'LAYAK SEKALI';
+    } elseif ($weightedTotal >= 4.0) {
+        $keputusan = 'LAYAK';
+    } elseif ($weightedTotal >= 3.0) {
+        $keputusan = 'LAYAK DENGAN CATATAN';
+    } else {
+        $keputusan = 'DITOLAK';
+    }
+
+    return [
+        'aspek' => [
+            'character' => ['nilai' => $charScore, 'bobot' => 20, 'skor' => $wChar],
+            'capacity' => ['nilai' => $capScore, 'bobot' => 30, 'skor' => $wCap, 'rasio' => $capRatio],
+            'capital' => ['nilai' => $capitalScore, 'bobot' => 20, 'skor' => $wCapital, 'rasio' => $capitalRatio],
+            'condition' => ['nilai' => $condScore, 'bobot' => 10, 'skor' => $wCond],
+            'collateral' => ['nilai' => $collScore, 'bobot' => 20, 'skor' => $wColl, 'rasio' => $collRatio],
+        ],
+        'weighted_score' => $weightedTotal,
+        'keputusan' => $keputusan,
+        'capacity_ratio' => $capRatio,
+        'capital_ratio' => $capitalRatio,
+        'collateral_ratio' => $collRatio,
+    ];
 }

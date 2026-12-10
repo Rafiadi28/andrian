@@ -422,7 +422,7 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
 
             let pencairan = parseFloat(document.getElementById('neraca_pencairan') ? document.getElementById('neraca_pencairan').value : 0) || 0;
 
-            // ===== NERACA SEBELUM KREDIT (Otomatis) =====
+            // ===== NERACA SEBELUM KREDIT (Transparan tanpa Modal Penyeimbang Paksa) =====
             let kas = parseFloat(document.querySelector('[name=neraca_kas]').value) || 0;
             let bank = parseFloat(document.querySelector('[name=neraca_bank]').value) || 0;
 
@@ -430,6 +430,8 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
             var tanahInputs = document.querySelectorAll('input[name="tanah_nilai[]"]');
             if (tanahInputs.length > 0) {
                 tanahInputs.forEach(function (el) { tanah += parseFloat(el.value) || 0; });
+            } else {
+                tanah = parseFloat(document.querySelector('[name=neraca_tanah]')?.value) || 0;
             }
             var fTanah = document.querySelector('[name=neraca_tanah]'); if (fTanah) fTanah.value = tanah;
             var dTanah = document.getElementById('disp_neraca_tanah'); if (dTanah) dTanah.value = formatRupiah(tanah);
@@ -438,25 +440,29 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
             var kendInputs = document.querySelectorAll('input[name="kendaraan_nilai[]"]');
             if (kendInputs.length > 0) {
                 kendInputs.forEach(function (el) { kend += parseFloat(el.value) || 0; });
+            } else {
+                kend = parseFloat(document.querySelector('[name=neraca_kendaraan]')?.value) || 0;
             }
             var fKend = document.querySelector('[name=neraca_kendaraan]'); if (fKend) fKend.value = kend;
             var dKend = document.getElementById('disp_neraca_kend'); if (dKend) dKend.value = formatRupiah(kend);
 
             let stok = parseFloat(document.querySelector('[name=neraca_stok]').value) || 0;
             let lain = parseFloat(document.querySelector('[name=neraca_lain]').value) || 0;
-
             let totalAktivaSeb = kas + bank + tanah + kend + stok + lain;
 
             let pajak = parseFloat(document.querySelector('[name=neraca_hutang_lain]').value) || 0;
             let pinjBri = parseFloat(document.querySelector('[name=neraca_pinjaman_bri]').value) || 0;
             let pinjBawon = parseFloat(document.querySelector('[name=neraca_pinjaman_bawon]').value) || 0;
-
             let totalPinjSeb = pinjBri + pinjBawon;
             let pasivaTanpaModalSeb = pajak + totalPinjSeb;
-            let modalSeb = totalAktivaSeb - pasivaTanpaModalSeb;
-            let totalPasivaSeb = pasivaTanpaModalSeb + modalSeb;
 
-            // ===== NERACA SESUDAH KREDIT (Manual Input) =====
+            let modalSebEl = document.getElementById('modal_sebelum');
+            let modalSeb = parseFloat(modalSebEl ? modalSebEl.value : 0) || 0;
+            let totalPasivaSeb = pasivaTanpaModalSeb + modalSeb;
+            let selisihSeb = totalAktivaSeb - totalPasivaSeb;
+            let statusSeb = (totalAktivaSeb === 0 && totalPasivaSeb === 0) ? 'BELUM DIISI' : (Math.abs(selisihSeb) <= 1 ? 'SEIMBANG' : 'TIDAK SEIMBANG');
+
+            // ===== NERACA SESUDAH KREDIT (7 Langkah Akuntansi, Modal TIDAK Dijadikan Penyeimbang) =====
             let kasSesudah = parseFloat(document.getElementById('neraca_kas_sesudah').value) || 0;
             let bankSesudah = parseFloat(document.getElementById('neraca_bank_sesudah').value) || 0;
             let tanahSesudah = parseFloat(document.getElementById('neraca_tanah_sesudah').value) || 0;
@@ -464,18 +470,37 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
             let stokSesudah = parseFloat(document.getElementById('neraca_stok_sesudah').value) || 0;
             let lainSesudah = parseFloat(document.getElementById('neraca_lainnya_sesudah').value) || 0;
 
+            let penggunaan = (document.getElementById('neraca_penggunaan_dana')?.value || '').trim();
+            let hargaAset = parseFloat(document.getElementById('neraca_harga_aset')?.value || 0) || 0;
+            let buktiAda = document.getElementById('neraca_bukti_ada')?.checked || false;
+            let perubahanModal = parseFloat(document.getElementById('neraca_perubahan_modal')?.value || 0) || 0;
+
             let totalAktivaSesudah = kasSesudah + bankSesudah + tanahSesudah + kendSesudah + stokSesudah + lainSesudah;
 
             let pajakSesudah = parseFloat(document.getElementById('neraca_hutang_lain_sesudah').value) || 0;
             let pinjBriSesudah = parseFloat(document.getElementById('neraca_pinjaman_bri_sesudah').value) || 0;
-            let pinjBawonSesudah = (parseFloat(document.getElementById('neraca_pinjaman_bawon_sesudah').value) || 0) + plafon;
+            let pinjBawonSesudahInput = parseFloat(document.getElementById('neraca_pinjaman_bawon_sesudah').value) || 0;
+            let pinjBawonSesudah = pinjBawonSesudahInput;
+            if (pinjBawonSesudahInput === 0 && plafon > 0) {
+                pinjBawonSesudah = pinjBawon + plafon;
+            }
 
             let totalPinjSesudah = pinjBriSesudah + pinjBawonSesudah;
             let pasivaTanpaModalSesudah = pajakSesudah + totalPinjSesudah;
-            let modalSesudah = totalAktivaSesudah - pasivaTanpaModalSesudah;
+            let modalSesudah = modalSeb + perubahanModal;
             let totalPasivaSesudah = pasivaTanpaModalSesudah + modalSesudah;
+            let selisihSesudah = totalAktivaSesudah - totalPasivaSesudah;
+            let isAssetUse = (penggunaan === 'pembelian_tanah' || penggunaan === 'pembelian_kendaraan' || penggunaan === 'renovasi');
+            let statusSesudah = 'SEIMBANG';
+            let warnMsg = '';
+            if (isAssetUse && (!buktiAda || hargaAset <= 0) && Math.abs(selisihSesudah) > 1) {
+                statusSesudah = 'DATA BELUM LENGKAP';
+                warnMsg = 'Dana kredit untuk pembelian aset belum terverifikasi harga/bukti transaksi. Selisih: ' + formatRupiah(selisihSesudah);
+            } else if (Math.abs(selisihSesudah) > 1) {
+                statusSesudah = 'TIDAK SEIMBANG';
+                warnMsg = 'Total Aktiva ≠ Total Pasiva. Selisih transparan: ' + formatRupiah(selisihSesudah);
+            }
 
-            // Fungsi set text content atau input value
             let setVal = function (id, val) {
                 let e = document.getElementById(id);
                 if (e) {
@@ -484,31 +509,50 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                 }
             };
 
-            // Set Neraca Sebelum
             setVal('lbl_total_aktiva_seb', totalAktivaSeb);
             setVal('tot_pinj_seb', totalPinjSeb);
-            setVal('modal_sebelum', modalSeb);
             setVal('lbl_total_pasiva_seb', totalPasivaSeb);
+            let lblStatSeb = document.getElementById('lbl_status_neraca_seb');
+            if (lblStatSeb) {
+                lblStatSeb.textContent = statusSeb + ' (Selisih: ' + formatRupiah(selisihSeb) + ')';
+                lblStatSeb.style.color = (statusSeb === 'SEIMBANG') ? '#059669' : '#b45309';
+            }
 
-            // Set Neraca Sesudah
             setVal('lbl_total_aktiva_sesudah', totalAktivaSesudah);
             setVal('tot_pinj_sesudah', totalPinjSesudah);
             setVal('modal_sesudah_calc', modalSesudah);
             setVal('lbl_total_pasiva_sesudah', totalPasivaSesudah);
 
-            // Balance validation untuk Sesudah Kredit
-            let diffSesudah = Math.abs(totalAktivaSesudah - totalPasivaSesudah);
+            let lblStatSsdh = document.getElementById('lbl_status_neraca_sesudah');
+            if (lblStatSsdh) {
+                lblStatSsdh.textContent = statusSesudah + ' (Selisih: ' + formatRupiah(selisihSesudah) + ')';
+                lblStatSsdh.style.color = (statusSesudah === 'SEIMBANG') ? '#059669' : '#b91c1c';
+            }
+
             let warningElem = document.getElementById('balance_warning_sesudah');
+            let warningDesc = document.getElementById('balance_warning_sesudah_desc');
             if (warningElem) {
-                if (diffSesudah > 100) { // Tolerance for rounding errors
-                    warningElem.style.display = 'block';
-                } else {
-                    warningElem.style.display = 'none';
-                }
+                warningElem.style.display = (statusSesudah !== 'SEIMBANG') ? 'block' : 'none';
+                if (warningDesc) warningDesc.textContent = warnMsg || 'Total Aktiva ≠ Total Pasiva.';
             }
 
             let hiddenModal = document.getElementById('hidden_neraca_modal_sesudah');
             if (hiddenModal) hiddenModal.value = modalSesudah;
+        }
+
+        function hitungSaranModalSeb() {
+            let kas = parseFloat(document.querySelector('[name=neraca_kas]').value) || 0;
+            let bank = parseFloat(document.querySelector('[name=neraca_bank]').value) || 0;
+            let tanah = parseFloat(document.querySelector('[name=neraca_tanah]')?.value) || 0;
+            let kend = parseFloat(document.querySelector('[name=neraca_kendaraan]')?.value) || 0;
+            let stok = parseFloat(document.querySelector('[name=neraca_stok]').value) || 0;
+            let lain = parseFloat(document.querySelector('[name=neraca_lain]').value) || 0;
+            let pajak = parseFloat(document.querySelector('[name=neraca_hutang_lain]').value) || 0;
+            let pinjBri = parseFloat(document.querySelector('[name=neraca_pinjaman_bri]').value) || 0;
+            let pinjBawon = parseFloat(document.querySelector('[name=neraca_pinjaman_bawon]').value) || 0;
+            let sugg = (kas + bank + tanah + kend + stok + lain) - (pajak + pinjBri + pinjBawon);
+            let el = document.getElementById('modal_sebelum');
+            if (el) { el.value = Math.max(0, sugg); calcNeraca(); }
         }
 
         function calc6C() {
@@ -608,18 +652,29 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
             let bGaji = parseRupiahInput(document.querySelector('[name=biaya_gaji]').value);
             let bListrik = parseRupiahInput(document.querySelector('[name=biaya_listrik]').value);
             let bAir = parseRupiahInput(document.querySelector('[name=biaya_air]').value);
+            let bOpsU = parseRupiahInput(document.querySelector('[name=biaya_operasional_usaha]')?.value || '0');
             let bSewa = parseRupiahInput(document.querySelector('[name=biaya_sewa]').value);
             let bTransport = parseRupiahInput(document.querySelector('[name=biaya_transportasi]').value);
             let bLain = parseRupiahInput(document.querySelector('[name=biaya_lainnya]').value);
-            let totalBiaya = bBaku + bGaji + bListrik + bAir + bSewa + bTransport + bLain;
+            let totalBiaya = bBaku + bGaji + bOpsU + bListrik + bAir + bSewa + bTransport + bLain;
 
             let laba = (omzet + pendapatanLain) - totalBiaya;
 
             let biayaHidup = parseRupiahInput(document.querySelector('[name=biaya_hidup]').value);
             let cicilanLain = parseRupiahInput(document.querySelector('[name=cicilan_lain]').value);
-            let totalPengeluaran = biayaHidup + cicilanLain;
+            let angsuranBawonEx = parseRupiahInput(document.querySelector('[name=angsuran_bank_wonosobo_existing]')?.value || '0');
+            let totalPengeluaran = biayaHidup + cicilanLain + angsuranBawonEx;
 
             let netCashflow = laba - totalPengeluaran;
+            let sChar = Math.round(parseFloat(document.querySelector('[name=skor_character]')?.value || 0)) || 0;
+            let sCap = Math.round(parseFloat(document.querySelector('[name=skor_capacity]')?.value || 0)) || 0;
+            let sCapit = Math.round(parseFloat(document.querySelector('[name=skor_capital]')?.value || 0)) || 0;
+            let sCond = Math.round(parseFloat(document.querySelector('[name=skor_condition]')?.value || 0)) || 0;
+            let sColl = Math.round(parseFloat(document.querySelector('[name=skor_collateral]')?.value || 0)) || 0;
+            let wScore = Math.round(((sChar * 0.2) + (sCap * 0.3) + (sCapit * 0.2) + (sCond * 0.1) + (sColl * 0.2)) * 100) / 100;
+            let wKep = (wScore >= 4.0) ? 'LAYAK' : ((wScore >= 3.0) ? 'LAYAK DENGAN SYARAT' : 'TIDAK LAYAK');
+            let wEl = document.getElementById('score_summary_weighted');
+            if (wEl) wEl.textContent = 'Skor Terbobot 5C (Bank Wonosobo): ' + wScore.toFixed(2) + ' (' + wKep + ')';
             let rpc = hitungRepaymentFromContext({
                 netCashflow: netCashflow,
                 gajiBersih: 0,
@@ -941,21 +996,42 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
 
                     <h4
                         style="margin-top:1.5rem; color:var(--primary-color); border-bottom:1px solid #ddd; padding-bottom:5px;">
-                        A. Data Debitur</h4>
+                        A. Data Debitur & Identitas Bank</h4>
                     <div class="grid-2">
                         <div class="custom-form-group"><label>Nama Lengkap <span
                                     style="color:red">*</span></label><input type="text" name="nama_debitur" required
                                 style="text-transform:uppercase;"></div>
-                        <div class="custom-form-group"><label>ID Nasabah</label><input type="text" name="id_nasabah" 
+                        <div class="custom-form-group"><label>ID Nasabah (Workbook)</label><input type="text" name="id_nasabah" 
                                 style="text-transform:uppercase;"></div>
+                    </div>
+                    <div class="grid-2">
+                        <div class="custom-form-group">
+                            <label>Nomor CIF <small style="color:#64748b;">(Terpisah dari ID Nasabah & KTP)</small></label>
+                            <input type="text" name="cif" id="input_cif" style="text-transform:uppercase;" placeholder="Isi CIF (kosong = tampil '-')" oninput="updateCifWarning()">
+                            <small id="cif_warning_hint" style="display:block; margin-top:4px; color:#b45309;">⚠️ Jika CIF belum tersedia, sistem menampilkan "-" — lengkapi data CIF sebelum pencairan.</small>
+                        </div>
+                        <div class="custom-form-group">
+                            <label>Tanggal Analisis & Usia Debitur</label>
+                            <div style="display:flex; gap:8px; align-items:center;">
+                                <input type="date" name="tanggal_analisa" value="<?= date('Y-m-d') ?>" onchange="updateUsiaAnalisa()">
+                                <input type="text" id="disp_usia_debitur" readonly style="background:#f1f5f9; font-weight:600; min-width:140px;" placeholder="Usia otomatis">
+                            </div>
+                        </div>
                     </div>
                     <div class="grid-2">
                         <div class="custom-form-group"><label>Tempat Lahir</label><input type="text" name="tempat_lahir"
                                 style="text-transform:uppercase;"></div>
                         <div class="custom-form-group"><label>Tanggal Lahir</label><input type="date"
-                                name="tanggal_lahir"></div>
+                                name="tanggal_lahir" onchange="updateUsiaAnalisa()"></div>
                     </div>
                     <div class="grid-2">
+                        <div class="custom-form-group"><label>Jenis Kelamin</label>
+                            <select name="jenis_kelamin">
+                                <option value="">- Pilih -</option>
+                                <option value="L">Laki-laki (L)</option>
+                                <option value="P">Perempuan (P)</option>
+                            </select>
+                        </div>
                         <div class="custom-form-group"><label>Status Perkawinan</label>
                             <select name="status_perkawinan" onchange="togglePasangan(this.value)">
                                 <option value="lajang">Lajang</option>
@@ -964,10 +1040,22 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                                 <option value="duda">Duda</option>
                             </select>
                         </div>
-                        <div></div>
                     </div>
                     <div class="grid-2">
-                        <div class="custom-form-group"><label>Pekerjaan</label><input type="text" name="pekerjaan"
+                        <div class="custom-form-group"><label>Profil Risiko (MASTER NASABAH!B41)</label>
+                            <select name="profil_risiko">
+                                <option value="">- Pilih -</option>
+                                <option value="RENDAH">RENDAH</option>
+                                <option value="MENENGAH">MENENGAH</option>
+                                <option value="TINGGI">TINGGI</option>
+                            </select>
+                        </div>
+                        <div class="custom-form-group"><label>Penghasilan Profil Nasabah (Rp/Bln)</label>
+                            <input type="text" name="penghasilan_profil" class="rp-input" value="" placeholder="0" oninput="if(typeof calcUsaha==='function') calcUsaha();">
+                        </div>
+                    </div>
+                    <div class="grid-2">
+                        <div class="custom-form-group"><label>Pekerjaan (DATA AWAL!B4)</label><input type="text" name="pekerjaan"
                                 style="text-transform:uppercase;"></div>
                         <div class="custom-form-group"><label>Alamat Pekerjaan Debitur</label><textarea
                                 name="alamat_pekerjaan" rows="2" style="text-transform:uppercase;"></textarea></div>
@@ -1022,8 +1110,12 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                     <div class="grid-2">
                         <div class="custom-form-group"><label>Kecamatan</label><input type="text" name="kecamatan"
                                 style="text-transform:uppercase;"></div>
-                        <div class="custom-form-group"><label>Kota/Kabupaten</label><input type="text"
-                                name="kota_kabupaten" style="text-transform:uppercase;"></div>
+                        <div class="custom-form-group"><label>Kota/Kabupaten & Kode Pos</label>
+                            <div style="display:flex; gap:8px;">
+                                <input type="text" name="kota_kabupaten" style="text-transform:uppercase; flex:2;">
+                                <input type="text" name="kode_pos" placeholder="Kode Pos" style="flex:1;">
+                            </div>
+                        </div>
                     </div>
                     <div class="custom-form-group"><label>Alamat Rumah (Domisili)</label><textarea
                             name="alamat_domisili" rows="2" style="text-transform:uppercase;"></textarea></div>
@@ -1062,9 +1154,11 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                     <div class="grid-2">
                         <div class="custom-form-group"><label>Pinjaman Ke-</label><input type="number"
                                 name="pinjaman_ke" min="1" value="1"></div>
-                        <div class="custom-form-group"><label>Upload Dokumen Pendukung (KTP/KK)</label><input
-                                type="file" name="file_pendukung"></div>
+                        <div class="custom-form-group"><label>Nama Analis Kredit (DATA AWAL!B26)</label><input type="text"
+                                name="nama_analis" value="<?= htmlspecialchars($_SESSION['nama_lengkap'] ?? '') ?>" placeholder="Nama Petugas Analis"></div>
                     </div>
+                    <div class="custom-form-group"><label>Upload Dokumen Pendukung (KTP/KK)</label><input
+                            type="file" name="file_pendukung"></div>
 
                     <button type="button" id="btn-save-pemohon" class="btn-save-section"
                         onclick="saveSection('pemohon')" style="margin-top:2rem;">
@@ -1088,7 +1182,34 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                     document.addEventListener('DOMContentLoaded', () => {
                         let sel = document.querySelector('select[name="status_perkawinan"]');
                         if (sel) togglePasangan(sel.value);
+                        if (typeof updateCifWarning === 'function') updateCifWarning();
+                        if (typeof updateUsiaAnalisa === 'function') updateUsiaAnalisa();
                     });
+                    function updateCifWarning() {
+                        const cifEl = document.getElementById('input_cif');
+                        const hint = document.getElementById('cif_warning_hint');
+                        if (!cifEl || !hint) return;
+                        hint.style.display = (cifEl.value.trim() === '') ? 'block' : 'none';
+                    }
+                    function updateUsiaAnalisa() {
+                        const tL = document.querySelector('[name="tanggal_lahir"]')?.value || '';
+                        const tA = document.querySelector('[name="tanggal_analisa"]')?.value || '';
+                        const disp = document.getElementById('disp_usia_debitur');
+                        if (!disp || !tL) { if (disp) disp.value = '-'; return; }
+                        const d1 = new Date(tL + 'T00:00:00');
+                        const d2 = tA ? new Date(tA + 'T00:00:00') : new Date();
+                        if (isNaN(d1.getTime()) || isNaN(d2.getTime()) || d2 < d1) { disp.value = '-'; return; }
+                        let yrs = d2.getFullYear() - d1.getFullYear();
+                        let mos = d2.getMonth() - d1.getMonth();
+                        let dys = d2.getDate() - d1.getDate();
+                        if (dys < 0) {
+                            mos--;
+                            const prevMonth = new Date(d2.getFullYear(), d2.getMonth(), 0);
+                            dys += prevMonth.getDate();
+                        }
+                        if (mos < 0) { yrs--; mos += 12; }
+                        disp.value = yrs + ' thn ' + mos + ' bln ' + dys + ' hr';
+                    }
                 </script>
 
                 <!-- TAB 2: USAHA — Analisa Usaha & Repayment Capacity -->
@@ -1108,6 +1229,9 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                                 placeholder="cth: 5 Tahun" style="text-transform:uppercase;"></div>
                         <div class="custom-form-group"><label>Alamat Usaha</label><input type="text" name="alamat_usaha"
                                 style="text-transform:uppercase;"></div>
+                    </div>
+                    <div class="custom-form-group"><label>Status Kepemilikan Tempat Usaha</label>
+                        <input type="text" name="status_kepemilikan_usaha" placeholder="MILIK SENDIRI / SEWA / LAINNYA" style="text-transform:uppercase;">
                     </div>
 
                     <!-- B. ANALISA PENDAPATAN -->
@@ -1129,31 +1253,36 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                     <div class="section-header">C. RINCIAN BIAYA USAHA PER BULAN</div>
                     <div style="background:#f8fafc; padding:1.5rem; border-radius:8px; border:1px solid #e2e8f0;">
                         <div class="grid-2">
-                            <div class="custom-form-group"><label>Biaya Bahan Baku (Rp)</label><input type="text"
+                            <div class="custom-form-group"><label>HPP / Biaya Bahan Baku (Rp)</label><input type="text"
                                     name="biaya_bahan_baku" class="rp-input" value="" placeholder="0"
                                     oninput="calcUsaha()"></div>
-                            <div class="custom-form-group"><label>Biaya Gaji Karyawan (Rp)</label><input type="text"
+                            <div class="custom-form-group"><label>Biaya Tenaga Kerja / Gaji (Rp)</label><input type="text"
                                     name="biaya_gaji" class="rp-input" value="" placeholder="0" oninput="calcUsaha()">
                             </div>
                         </div>
                         <div class="grid-2">
-                            <div class="custom-form-group"><label>Biaya Listrik (Rp)</label><input type="text"
+                            <div class="custom-form-group"><label>Biaya Operasional Usaha (Rp)</label><input type="text"
+                                    name="biaya_operasional_usaha" class="rp-input" value="" placeholder="0"
+                                    oninput="calcUsaha()"></div>
+                            <div class="custom-form-group"><label>Biaya Sewa Tempat Usaha (Rp)</label><input type="text"
+                                    name="biaya_sewa" class="rp-input" value="" placeholder="0" oninput="calcUsaha()">
+                            </div>
+                        </div>
+                        <div class="grid-2">
+                            <div class="custom-form-group"><label>Biaya Listrik Usaha (Rp)</label><input type="text"
                                     name="biaya_listrik" class="rp-input" value="" placeholder="0"
                                     oninput="calcUsaha()"></div>
-                            <div class="custom-form-group"><label>Biaya Air (Rp)</label><input type="text"
+                            <div class="custom-form-group"><label>Biaya Air Usaha (Rp)</label><input type="text"
                                     name="biaya_air" class="rp-input" value="" placeholder="0" oninput="calcUsaha()">
                             </div>
                         </div>
                         <div class="grid-2">
-                            <div class="custom-form-group"><label>Biaya Sewa Tempat (Rp)</label><input type="text"
-                                    name="biaya_sewa" class="rp-input" value="" placeholder="0" oninput="calcUsaha()">
-                            </div>
                             <div class="custom-form-group"><label>Biaya Transportasi (Rp)</label><input type="text"
                                     name="biaya_transportasi" class="rp-input" value="" placeholder="0"
                                     oninput="calcUsaha()"></div>
-                        </div>
-                        <div class="custom-form-group"><label>Biaya Operasional Lainnya (Rp)</label><input type="text"
-                                name="biaya_lainnya" class="rp-input" value="" placeholder="0" oninput="calcUsaha()">
+                            <div class="custom-form-group"><label>Biaya Lain-lain Usaha (Rp)</label><input type="text"
+                                    name="biaya_lainnya" class="rp-input" value="" placeholder="0" oninput="calcUsaha()">
+                            </div>
                         </div>
                         <hr style="border-color:#cbd5e1; margin:1rem 0;">
                         <div class="custom-form-group">
@@ -1162,6 +1291,9 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                             <input type="hidden" name="biaya_operasional" id="hid_biaya_operasional" value="0">
                         </div>
                     </div>
+
+                    <!-- Banner Validasi Penghasilan Profil vs Hasil Analisis Usaha -->
+                    <div id="profil_penghasilan_notice" style="display:none; margin-top:1rem; padding:0.9rem 1.1rem; background:#fffbeb; border-left:4px solid #f59e0b; border-radius:6px; font-size:0.88rem; color:#92400e;"></div>
 
                     <!-- D. LABA USAHA -->
                     <div class="section-header">D. LABA USAHA</div>
@@ -1190,13 +1322,29 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                     </div>
 
                     <!-- E. PENGELUARAN TETAP DEBITUR -->
-                    <div class="section-header">E. PENGELUARAN TETAP DEBITUR</div>
+                    <div class="section-header">E. PENGELUARAN RUTIN DEBITUR PER BULAN</div>
                     <div style="background:#fef2f2; padding:1.5rem; border-radius:8px; border:1px solid #fecaca;">
                         <div class="grid-2">
-                            <div class="custom-form-group"><label>Biaya Hidup Keluarga Per Bulan (Rp)</label><input
+                            <div class="custom-form-group"><label>Pengeluaran Rumah Tangga (Rp)</label><input
+                                    type="text" name="pengeluaran_rumah_tangga" class="rp-input" value="" placeholder="0"
+                                    oninput="syncBiayaHidupFromDetail()"></div>
+                            <div class="custom-form-group"><label>Listrik, Air & Telepon (Rp)</label><input
+                                    type="text" name="pengeluaran_listrik_air" class="rp-input" value="" placeholder="0"
+                                    oninput="syncBiayaHidupFromDetail()"></div>
+                        </div>
+                        <div class="grid-2">
+                            <div class="custom-form-group"><label>Sosial & Pengeluaran Lainnya (Rp)</label><input
+                                    type="text" name="pengeluaran_sosial_lain" class="rp-input" value="" placeholder="0"
+                                    oninput="syncBiayaHidupFromDetail()"></div>
+                            <div class="custom-form-group"><label>Angsuran Bank Wonosobo Existing (Rp)</label><input
+                                    type="text" name="angsuran_bank_wonosobo_existing" class="rp-input" value="" placeholder="0"
+                                    oninput="calcUsaha()"></div>
+                        </div>
+                        <div class="grid-2">
+                            <div class="custom-form-group"><label>Total Biaya Hidup Keluarga / Non-Angsuran (Rp)</label><input
                                     type="text" name="biaya_hidup" class="rp-input" value="" placeholder="0"
                                     oninput="calcUsaha()"></div>
-                            <div class="custom-form-group"><label>Cicilan Kredit/Leasing Berjalan (Rp)</label><input
+                            <div class="custom-form-group"><label>Cicilan Kredit Bank Lain Berjalan (Rp)</label><input
                                     type="text" name="cicilan_lain" id="usaha_cicilan_lain" class="rp-input" value=""
                                     placeholder="0" readonly style="background:#f1f5f9; cursor:not-allowed;"></div>
                         </div>
@@ -1493,12 +1641,25 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                         calcUsaha();
                     }
 
+                    function syncBiayaHidupFromDetail() {
+                        let pRt = parseRupiahInput(document.querySelector('[name=pengeluaran_rumah_tangga]')?.value || '0');
+                        let pLa = parseRupiahInput(document.querySelector('[name=pengeluaran_listrik_air]')?.value || '0');
+                        let pSos = parseRupiahInput(document.querySelector('[name=pengeluaran_sosial_lain]')?.value || '0');
+                        let sum = pRt + pLa + pSos;
+                        let bh = document.querySelector('[name=biaya_hidup]');
+                        if (bh && sum > 0) {
+                            bh.value = (typeof toRupiahStr === 'function') ? toRupiahStr(Math.round(sum).toString()) : sum;
+                        }
+                        calcUsaha();
+                    }
+
                     function calcUsaha() {
                         // Read inputs (parse Rupiah-formatted text)
                         let omzet = parseRupiahInput(document.querySelector('[name=omset_per_bulan]').value);
                         let pendapatanLain = parseRupiahInput(document.querySelector('[name=pendapatan_lain]').value || '0');
                         let bBaku = parseRupiahInput(document.querySelector('[name=biaya_bahan_baku]').value);
                         let bGaji = parseRupiahInput(document.querySelector('[name=biaya_gaji]').value);
+                        let bOpsUsaha = parseRupiahInput(document.querySelector('[name=biaya_operasional_usaha]')?.value || '0');
                         let bListrik = parseRupiahInput(document.querySelector('[name=biaya_listrik]').value);
                         let bAir = parseRupiahInput(document.querySelector('[name=biaya_air]').value);
                         let bSewa = parseRupiahInput(document.querySelector('[name=biaya_sewa]').value);
@@ -1506,14 +1667,16 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                         let bLain = parseRupiahInput(document.querySelector('[name=biaya_lainnya]').value);
                         let biayaHidup = parseRupiahInput(document.querySelector('[name=biaya_hidup]').value);
                         let cicilanLain = parseRupiahInput(document.querySelector('[name=cicilan_lain]').value);
+                        let angsuranBawonEx = parseRupiahInput(document.querySelector('[name=angsuran_bank_wonosobo_existing]')?.value || '0');
                         let angsuranDiajukan = parseRupiahInput(document.querySelector('[name=angsuran_diajukan]').value);
+                        let pengProfil = parseRupiahInput(document.querySelector('[name=penghasilan_profil]')?.value || '0');
 
                         // C. Total Biaya Usaha
-                        let totalBiaya = bBaku + bGaji + bListrik + bAir + bSewa + bTransport + bLain;
+                        let totalBiaya = bBaku + bGaji + bOpsUsaha + bListrik + bAir + bSewa + bTransport + bLain;
                         document.getElementById('disp_total_biaya').textContent = formatRupiah(totalBiaya);
                         document.getElementById('hid_biaya_operasional').value = totalBiaya;
 
-                        // D. Laba Usaha = (Omzet + Pendapatan Lain) - Biaya Operasional
+                        // D. Laba Usaha = (Omzet + Pendapatan Lain) - Total Biaya Usaha
                         let labaUsaha = (omzet + pendapatanLain) - totalBiaya;
                         document.getElementById('disp_omzet_recap').textContent = formatRupiah(omzet);
                         document.getElementById('disp_pendapatan_lain_recap').textContent = formatRupiah(pendapatanLain);
@@ -1521,15 +1684,26 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                         document.getElementById('disp_laba_usaha').textContent = formatRupiah(labaUsaha);
 
 
-                        // E. Total Pengeluaran Tetap
-                        let totalPengeluaran = biayaHidup + cicilanLain;
+                        // E. Total Pengeluaran Rutin
+                        let totalPengeluaran = biayaHidup + cicilanLain + angsuranBawonEx;
                         document.getElementById('disp_total_pengeluaran').textContent = formatRupiah(totalPengeluaran);
 
-                        // F. NET CASHFLOW
+                        // F. Pendapatan Bersih (Net Cashflow)
                         let netCashflow = labaUsaha - totalPengeluaran;
                         document.getElementById('disp_laba_for_net').textContent = formatRupiah(labaUsaha);
                         document.getElementById('disp_pengeluaran_for_net').textContent = formatRupiah(totalPengeluaran);
                         document.getElementById('disp_net_cashflow').textContent = formatRupiah(netCashflow);
+
+                        // Validasi Penghasilan Profil vs Hasil Analisis Usaha (tanpa menimpa)
+                        let profNotice = document.getElementById('profil_penghasilan_notice');
+                        if (profNotice) {
+                            if (pengProfil > 0 && netCashflow > 0 && Math.abs(pengProfil - netCashflow) > 50000) {
+                                profNotice.style.display = 'block';
+                                profNotice.innerHTML = 'ℹ️ <strong>Validasi Penghasilan:</strong> Penghasilan Profil Nasabah (' + formatRupiah(pengProfil) + ') berbeda dengan Pendapatan Bersih Analisis Usaha (' + formatRupiah(netCashflow) + '). Keduanya tetap ditampilkan sesuai sumber masing-masing.';
+                            } else {
+                                profNotice.style.display = 'none';
+                            }
+                        }
 
                         // G. Repayment Capacity
                         let rc_asli = hitungRepaymentFromContext({
@@ -1645,10 +1819,21 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                                 <option value="KK">KK (Kredit Konsumtif)</option>
                             </select>
                         </div>
-                        <div class="custom-form-group"><label>Tujuan Kredit</label><input type="text"
+                        <div class="custom-form-group"><label>Tujuan Kredit (DATA AWAL!B25)</label><input type="text"
                                 name="tujuan_kredit" style="text-transform:uppercase;"
-                                placeholder="cth: MODAL KERJA DAGANG"></div>
+                                placeholder="cth: KONSUMTIF PEMBELIAN TANAH"></div>
                     </div>
+                    <div class="grid-2">
+                        <div class="custom-form-group"><label>Jenis Pinjaman (DATA AWAL!B28)</label><input type="text"
+                                name="jenis_pinjaman" style="text-transform:uppercase;"
+                                placeholder="cth: KREDIT UMUM BULANAN"></div>
+                        <div class="custom-form-group"><label>Jenis Penggunaan (DATA AWAL!B29)</label><input type="text"
+                                name="jenis_penggunaan" style="text-transform:uppercase;"
+                                placeholder="cth: KREDIT KONSUMSI LAINNYA"></div>
+                    </div>
+                    <div class="custom-form-group"><label>Sektor Ekonomi (DATA AWAL!B30)</label><input type="text"
+                            name="sektor_ekonomi" style="text-transform:uppercase;"
+                            placeholder="cth: BUKAN LAPANGAN USAHA LAINNYA"></div>
 
                     <!-- B. PLAFOND & TENOR -->
                     <div class="section-header">B. PLAFOND & TENOR</div>
@@ -1677,10 +1862,12 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                                     tanpa grace)</small></label><input type="number" name="grace_period" min="0"
                                 value="0" oninput="calcStruktur()"></div>
                         <div class="custom-form-group">
-                            <label>Jenis Bunga</label>
-                            <select name="jenis_bunga" onchange="calcStruktur()">
-                                <option value="flat">Flat</option>
-                                <option value="anuitas">Anuitas</option>
+                            <label>Sistem Angsuran (Sesuai Sheet Komite)</label>
+                            <select name="sistem_angsuran" id="select_sistem_angsuran" onchange="calcStruktur()">
+                                <option value="ANUITAS">ANUITAS (KOMITE ANUITAS — PMT)</option>
+                                <option value="FLAT">FLAT (KOMITE FLAT)</option>
+                                <option value="TEMPO">TEMPO (KOMITE TEMPO — Pokok di Jatuh Tempo)</option>
+                                <option value="TEMPO MENURUN">TEMPO MENURUN (TEMPO MENURUN — Bunga Sisa Pokok)</option>
                             </select>
                         </div>
                     </div>
@@ -1825,8 +2012,8 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                         let grace = parseInt(document.querySelector('[name=grace_period]').value) || 0;
                         let tempo = parseInt(document.querySelector('[name=jangka_tempo]').value) || 1;
 
-                        let elJenisBunga = document.querySelector('#tab-struktur [name=jenis_bunga]');
-                        let jenisBunga = elJenisBunga ? elJenisBunga.value : 'flat';
+                        let elSistem = document.querySelector('#tab-struktur [name=sistem_angsuran]');
+                        let sistemAngsuran = elSistem ? elSistem.value.toUpperCase() : 'ANUITAS';
 
                         // Label tempo
                         let tempoLabels = { 1: 'Bulanan', 3: 'Triwulan', 6: 'Semesteran', 12: 'Tahunan' };
@@ -1839,7 +2026,6 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                         }
 
                         let masaEfektifBulan = Math.max(tenor - grace, 0);
-                        // Jumlah kali pembayaran = masa efektif / tempo
                         let jumlahPembayaran = tempo > 0 ? Math.ceil(masaEfektifBulan / tempo) : 0;
                         let jumlahGracePembayaran = tempo > 0 ? Math.floor(grace / tempo) : 0;
 
@@ -1847,34 +2033,65 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                         let bungaPerTempo = 0;
                         let angsuranPerTempo = 0;
                         let totalKewajiban = 0;
+                        let angsuranBulananEstimasi = 0;
 
-                        if (jenisBunga === 'flat' || bungaTahun === 0 || plafond === 0 || jumlahPembayaran === 0) {
+                        if (plafond <= 0 || tenor <= 0) {
+                            // 0
+                        } else if (sistemAngsuran === 'FLAT') {
                             let bungaBulan = plafond * (bungaTahun / 100) / 12;
                             bungaPerTempo = bungaBulan * tempo;
                             angsuranPokokPerTempo = jumlahPembayaran > 0 ? plafond / jumlahPembayaran : 0;
                             angsuranPerTempo = angsuranPokokPerTempo + bungaPerTempo;
                             totalKewajiban = (angsuranPerTempo * jumlahPembayaran) + (bungaPerTempo * jumlahGracePembayaran);
+                            angsuranBulananEstimasi = (plafond / tenor) + bungaBulan;
+                        } else if (sistemAngsuran === 'TEMPO') {
+                            let bungaBulan = plafond * (bungaTahun / 100) / 12;
+                            bungaPerTempo = bungaBulan;
+                            angsuranPokokPerTempo = 0; // Pokok dibayar di akhir masa tempo
+                            angsuranPerTempo = bungaBulan;
+                            totalKewajiban = plafond + (bungaBulan * tenor);
+                            angsuranBulananEstimasi = bungaBulan;
+                        } else if (sistemAngsuran === 'TEMPO MENURUN') {
+                            let tenorEfektif = Math.min(tenor, 12);
+                            let rBulan = (bungaTahun / 100) / 12;
+                            let bungaBulan1 = plafond * rBulan;
+                            bungaPerTempo = bungaBulan1;
+                            angsuranPokokPerTempo = 0; // Pokok berkurang fleksibel / lunas max 12 bln
+                            angsuranPerTempo = bungaBulan1;
+                            let pokokRata = tenorEfektif > 0 ? plafond / tenorEfektif : 0;
+                            let sumBunga = 0, sisa = plafond;
+                            for (let m = 0; m < tenorEfektif; m++) {
+                                sumBunga += Math.max(0, sisa) * rBulan;
+                                sisa -= pokokRata;
+                            }
+                            totalKewajiban = plafond + sumBunga;
+                            angsuranBulananEstimasi = angsuranPerTempo;
                         } else {
-                            // Anuitas
+                            // ANUITAS (PMT standar)
                             let i = (bungaTahun / 100) / 12;
-                            let iTempo = i * tempo;
-                            angsuranPerTempo = (plafond * iTempo) / (1 - Math.pow(1 + iTempo, -jumlahPembayaran));
-                            bungaPerTempo = plafond * iTempo; // Ilustrasi bulan 1
-                            angsuranPokokPerTempo = angsuranPerTempo - bungaPerTempo;
-                            totalKewajiban = (angsuranPerTempo * jumlahPembayaran) + (plafond * iTempo * jumlahGracePembayaran);
+                            if (i > 0) {
+                                let iTempo = i * tempo;
+                                angsuranPerTempo = jumlahPembayaran > 0 ? (plafond * iTempo) / (1 - Math.pow(1 + iTempo, -jumlahPembayaran)) : 0;
+                                bungaPerTempo = plafond * iTempo;
+                                angsuranPokokPerTempo = angsuranPerTempo - bungaPerTempo;
+                                totalKewajiban = (angsuranPerTempo * jumlahPembayaran) + (plafond * iTempo * jumlahGracePembayaran);
+                                angsuranBulananEstimasi = (plafond * i) / (1 - Math.pow(1 + i, -tenor));
+                            } else {
+                                angsuranBulananEstimasi = plafond / tenor;
+                                angsuranPokokPerTempo = jumlahPembayaran > 0 ? plafond / jumlahPembayaran : 0;
+                                angsuranPerTempo = angsuranPokokPerTempo;
+                                totalKewajiban = plafond;
+                            }
                         }
-
-                        // Angsuran bulanan (estimasi untuk RC)
-                        let angsuranBulananEstimasi = tempo > 0 ? angsuranPerTempo / tempo : 0;
 
                         // Update displays
                         document.getElementById('sim_plafond').textContent = formatRupiah(plafond);
-                        document.getElementById('sim_bunga_persen').textContent = bungaTahun.toFixed(2) + '% p.a. (' + (jenisBunga === 'flat' ? 'Flat' : 'Anuitas') + ')';
+                        document.getElementById('sim_bunga_persen').textContent = bungaTahun.toFixed(2) + '% p.a. (' + sistemAngsuran + ')';
                         document.getElementById('sim_tenor').textContent = tenor + ' bulan';
                         document.getElementById('sim_tempo').textContent = tempoLabel;
                         document.getElementById('sim_grace').textContent = grace + ' bulan';
                         document.getElementById('sim_efektif').textContent = masaEfektifBulan + ' bulan (' + jumlahPembayaran + '× ' + tempoLabel + ')';
-                        document.getElementById('sim_rincian_header').textContent = 'RINCIAN ANGSURAN PER ' + tempoLabel.toUpperCase() + (jenisBunga === 'anuitas' ? ' (BULAN 1)' : '');
+                        document.getElementById('sim_rincian_header').textContent = 'RINCIAN ANGSURAN PER ' + tempoLabel.toUpperCase() + (sistemAngsuran !== 'FLAT' ? ' (BULAN 1)' : '');
                         document.getElementById('sim_pokok_label').textContent = 'Angsuran Pokok / ' + tempoLabel;
                         document.getElementById('sim_bunga_label').textContent = 'Bunga / ' + tempoLabel;
                         document.getElementById('sim_angsuran_pokok').textContent = formatRupiah(angsuranPokokPerTempo);
@@ -1882,19 +2099,19 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                         document.getElementById('sim_angsuran_bulanan').textContent = formatRupiah(angsuranPerTempo);
                         document.getElementById('sim_total_kewajiban').textContent = formatRupiah(totalKewajiban);
                         document.getElementById('sim_total_note').textContent = 'Pokok + Total Bunga (' + tenor + ' bulan)';
-                        document.getElementById('sim_angsuran_note').textContent = 'Pokok + Bunga / ' + tempoLabel + ' (' + (jenisBunga === 'flat' ? 'Flat' : 'Anuitas*') + ')';
+                        document.getElementById('sim_angsuran_note').textContent = 'Skema ' + sistemAngsuran + ' / ' + tempoLabel;
 
                         // Grace period info
                         let boxGrace = document.getElementById('box_grace_info');
                         let boxGraceAngsuran = document.getElementById('box_grace_angsuran');
                         if (grace > 0) {
                             boxGrace.style.display = 'block';
-                            let graceBunga = (jenisBunga === 'flat') ? bungaPerTempo : (plafond * ((bungaTahun / 100) / 12) * tempo);
+                            let graceBunga = (sistemAngsuran === 'FLAT') ? bungaPerTempo : (plafond * ((bungaTahun / 100) / 12) * tempo);
                             boxGrace.innerHTML = '⏳ <strong>Grace Period: ' + grace + ' bulan</strong> — Selama masa grace period, debitur hanya membayar bunga sebesar <strong>' + formatRupiah(graceBunga) + '</strong>/' + tempoLabel.toLowerCase() + '. Angsuran pokok dimulai pada bulan ke-' + (grace + 1) + '.';
                             if (boxGraceAngsuran) {
                                 boxGraceAngsuran.style.display = 'block';
                                 document.getElementById('sim_grace_angsuran').textContent = formatRupiah(graceBunga);
-                                document.getElementById('sim_angsuran_note').textContent = 'Pokok + Bunga / ' + tempoLabel + ' (' + (jenisBunga === 'flat' ? 'Flat' : 'Anuitas*') + ' setelah grace)';
+                                document.getElementById('sim_angsuran_note').textContent = 'Skema ' + sistemAngsuran + ' / ' + tempoLabel + ' (setelah grace)';
                             }
                         } else {
                             boxGrace.style.display = 'none';
@@ -2440,7 +2657,7 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                         // SPPT
                         var wajarSppt = luasSppt * hargaSppt;
                         var taksasiSppt = wajarSppt * persen;
-                        var likuidasiSppt = taksasiSppt * 0.70;
+                        var likuidasiSppt = wajarSppt * 0.55;
                         var dispSpptWajar = document.getElementById('disp_sppt_wajar_' + idx);
                         if (dispSpptWajar) dispSpptWajar.textContent = formatRupiah(wajarSppt);
                         var dispSpptTak = document.getElementById('disp_sppt_taksasi_' + idx);
@@ -2454,7 +2671,7 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                         var valBangunan = (luasB1 + luasB2) * hargaBangunan;
                         var totalPasar = wajarTanahPasar + valBangunan;
                         var taksasiPasar = totalPasar * persen;
-                        var likuidasiPasar = taksasiPasar * 0.70;
+                        var likuidasiPasar = totalPasar * 0.55;
 
                         var hiddenManVal = document.getElementById('hidden_taksasi_manual_tanah_' + idx);
                         if (hiddenManVal) {
@@ -2552,8 +2769,8 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
 
                                 var kat = katSel ? katSel.value : '';
                                 var sur = surSel ? surSel.value : '';
-                                
-                                var pctEl = document.getElementById('persen_taksasi_tanah_' + (count - 1));
+                                var cardIdx = (card.id || '').replace('agunan-card-', '') || (count - 1);
+                                var pctEl = document.getElementById('persen_taksasi_tanah_' + cardIdx);
                                 var persen = 0;
                                 if (pctEl && pctEl.value !== '') {
                                     persen = (parseFloat(pctEl.value) || 0) / 100;
@@ -2566,7 +2783,7 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                                 }
 
                                 var nt = np * persen;
-                                var nl = nt * 0.70;
+                                var nl = np * 0.55;
                                 totalPasar += np;
                                 totalTaksasi += nt;
                                 totalLikuidasi += nl;
@@ -2574,7 +2791,8 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                                 var np2 = parseFloat(card.querySelector('[name="nilai_pasar[]"]').value) || 0;
                                 var tahun = parseInt(card.querySelector('[name="tahun[]"]').value) || 0;
                                 var umur = (tahun > 0) ? (new Date().getFullYear() - tahun) : 0;
-                                var pctElKend = document.getElementById('persen_taksasi_kendaraan_' + (count - 1));
+                                var cardIdxK = (card.id || '').replace('agunan-card-', '') || (count - 1);
+                                var pctElKend = document.getElementById('persen_taksasi_kendaraan_' + cardIdxK);
                                 var pKend = 0;
                                 if (pctElKend && pctElKend.value !== '') {
                                     pKend = (parseFloat(pctElKend.value) || 0) / 100;
@@ -2636,8 +2854,41 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                             <input type="text" id="neraca_info_plafon" readonly style="background:#f3f4f6; font-weight:bold; color:#1e40af;">
                         </div>
                         <div>
-                            <label>Pencairan ke Tabungan (Penambahan Dana)</label>
-                            <input type="number" id="neraca_pencairan" oninput="calcNeraca()" value="0" style="font-weight:600;">
+                            <label>Nominal Pencairan Kredit (Rp)</label>
+                            <input type="number" name="pencairan_kredit" id="neraca_pencairan" oninput="calcNeraca()" value="0" style="font-weight:600;">
+                        </div>
+                    </div>
+
+                    <div style="background:#eef2ff; padding:1rem 1.25rem; border-radius:8px; border-left:4px solid #4f46e5; margin-bottom:1.5rem;">
+                        <h5 style="margin:0 0 0.75rem 0; color:#312e81;">Penggunaan Dana & Rekonstruksi Akuntansi Kredit (7 Langkah)</h5>
+                        <div class="grid-2" style="margin-bottom:0.75rem;">
+                            <div class="custom-form-group" style="margin:0;">
+                                <label>Penggunaan Dana Kredit</label>
+                                <select name="penggunaan_dana_kredit" id="neraca_penggunaan_dana" onchange="calcNeraca()">
+                                    <option value="">-- Pilih Penggunaan --</option>
+                                    <option value="modal_kerja">Modal Kerja / Kas Usaha</option>
+                                    <option value="pembelian_tanah">Pembelian Tanah / Bangunan</option>
+                                    <option value="pembelian_kendaraan">Pembelian Kendaraan</option>
+                                    <option value="renovasi">Renovasi / Pembangunan</option>
+                                    <option value="lainnya">Konsumtif / Lainnya</option>
+                                </select>
+                            </div>
+                            <div class="custom-form-group" style="margin:0;">
+                                <label>Harga Aset Dibeli / Nilai Transaksi (Rp)</label>
+                                <input type="number" name="harga_aset_dibeli" id="neraca_harga_aset" value="0" oninput="calcNeraca()">
+                            </div>
+                        </div>
+                        <div class="grid-2">
+                            <div class="custom-form-group" style="margin:0;">
+                                <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:600;">
+                                    <input type="checkbox" name="bukti_transaksi_ada" id="neraca_bukti_ada" value="1" onchange="calcNeraca()" style="width:auto;">
+                                    Bukti Transaksi / Kwitansi / AJB Sudah Terverifikasi
+                                </label>
+                            </div>
+                            <div class="custom-form-group" style="margin:0;">
+                                <label>Perubahan Modal Sah (Opsional, Rp)</label>
+                                <input type="number" name="perubahan_modal_sesudah" id="neraca_perubahan_modal" value="0" oninput="calcNeraca()">
+                            </div>
                         </div>
                     </div>
 
@@ -2702,12 +2953,16 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                                         <td style="padding:8px 4px; text-align:right;" id="tot_pinj_seb">Rp 0</td>
                                     </tr>
                                     <tr style="border-bottom:2px solid #e5e7eb;">
-                                        <td style="padding:8px 4px; font-weight:700;">MODAL (Otomatis)</td>
-                                        <td style="padding:8px 4px;"><input type="text" id="modal_sebelum" name="neraca_modal" readonly style="background:#f3f4f6; width:100%; text-align:right; font-weight:700; color:#4f46e5; border:1px solid #d1d5db; padding:4px;"></td>
+                                        <td style="padding:8px 4px; font-weight:700;">MODAL SENDIRI <button type="button" onclick="hitungSaranModalSeb()" style="font-size:0.75rem; padding:2px 6px; margin-left:6px; cursor:pointer;">Isi Selisih Awal</button></td>
+                                        <td style="padding:8px 4px;"><input type="number" id="modal_sebelum" name="modal_sebelum_input" oninput="calcNeraca()" style="width:100%; text-align:right; font-weight:700; color:#4f46e5; border:1px solid #d1d5db; padding:4px;"></td>
                                     </tr>
                                     <tr style="font-weight:700; background:#fef2f2; color:#b91c1c;">
                                         <td style="padding:10px 4px;">TOTAL PASIVA</td>
                                         <td style="padding:10px 4px; text-align:right;" id="lbl_total_pasiva_seb">Rp 0</td>
+                                    </tr>
+                                    <tr style="font-weight:700; background:#f8fafc;">
+                                        <td style="padding:8px 4px;">Status & Selisih Sebelum</td>
+                                        <td style="padding:8px 4px; text-align:right;" id="lbl_status_neraca_seb">-</td>
                                     </tr>
                                 </table>
                             </div>
@@ -2788,12 +3043,16 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                                         <td style="padding:8px 4px; text-align:right;" id="tot_pinj_sesudah">Rp 0</td>
                                     </tr>
                                     <tr style="border-bottom:2px solid #f3f4f6;">
-                                        <td style="padding:8px 4px; font-weight:700;">MODAL (Otomatis)</td>
+                                        <td style="padding:8px 4px; font-weight:700;">MODAL (Sesuai Awal + Perubahan Sah)</td>
                                         <td style="padding:8px 4px;"><input type="text" id="modal_sesudah_calc" readonly style="background:#f3f4f6; width:100%; text-align:right; font-weight:700; color:#4f46e5; border:1px solid #fbbf24; padding:4px;"></td>
                                     </tr>
                                     <tr style="font-weight:700; background:#fef2f2; color:#b91c1c;">
                                         <td style="padding:10px 4px;">TOTAL PASIVA</td>
                                         <td style="padding:10px 4px; text-align:right;" id="lbl_total_pasiva_sesudah">Rp 0</td>
+                                    </tr>
+                                    <tr style="font-weight:700; background:#fff7ed;">
+                                        <td style="padding:8px 4px;">Status & Selisih Sesudah</td>
+                                        <td style="padding:8px 4px; text-align:right;" id="lbl_status_neraca_sesudah">-</td>
                                     </tr>
                                 </table>
                             </div>
@@ -2801,8 +3060,8 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
 
                         <!-- BALANCE WARNING -->
                         <div id="balance_warning_sesudah" style="display:none; padding:1rem; background:#fecaca; border-radius:6px; border:1px solid #fca5a5; margin-bottom:1rem; color:#7f1d1d;">
-                            <strong>⚠️ WARNING: Neraca Tidak Seimbang!</strong>
-                            <p style="margin:0.5rem 0 0 0; font-size:0.9rem;">Total Aktiva ≠ Total Pasiva. Silakan koreksi nilai-nilai di atas.</p>
+                            <strong>⚠️ PERHATIAN NERACA SESUDAH KREDIT</strong>
+                            <p id="balance_warning_sesudah_desc" style="margin:0.5rem 0 0 0; font-size:0.9rem;">Total Aktiva ≠ Total Pasiva. Modal tidak diubah otomatis sebagai angka penyeimbang.</p>
                         </div>
 
                         <input type="hidden" name="neraca_modal_sesudah" id="hidden_neraca_modal_sesudah">
@@ -3555,8 +3814,9 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
 
                     <div style="display:grid; grid-template-columns:1fr 1fr; gap:1.5rem;">
                         <div class="score-card">
-                            <p>Skor 6C</p>
-                            <div class="score-value" id="score_summary_5c">30 / 30 (Sangat Layak)</div>
+                            <p>Skor 6C & Weighted Score</p>
+                            <div class="score-value" id="score_summary_5c">-</div>
+                            <small class="text-muted" id="score_summary_weighted"></small>
                         </div>
                         <div class="score-card">
                             <p>Repayment Capacity</p>
@@ -3617,6 +3877,12 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                     if (k.indexOf('[') !== -1) return;
                     setField(k, pg[k]);
                 });
+                if (pg.sistem_angsuran) {
+                    var sa = document.querySelector('select[name="sistem_angsuran"]');
+                    if (sa) sa.value = pg.sistem_angsuran;
+                }
+                if (typeof updateCifWarning === 'function') updateCifWarning();
+                if (typeof updateUsiaAnalisa === 'function') updateUsiaAnalisa();
                 var selStat = document.querySelector('select[name="status_perkawinan"]');
                 if (selStat && pg.status_perkawinan) selStat.value = pg.status_perkawinan;
                 if (typeof togglePasangan === 'function' && selStat) togglePasangan(selStat.value);
@@ -3628,28 +3894,49 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                     setField('neraca_kendaraan', P.neraca.aktiva_kendaraan);
                     setField('neraca_stok', P.neraca.aktiva_stok);
                     setField('neraca_lain', P.neraca.aktiva_lainnya);
-                    setField('neraca_pinjaman_bawon', P.neraca.pasiva_hutang_bank);
+                    setField('neraca_pinjaman_bri', P.neraca.pasiva_hutang_bank || 0);
+                    setField('neraca_pinjaman_bawon', P.neraca.pasiva_hutang_bawon || 0);
                     setField('neraca_hutang_lain', P.neraca.pasiva_hutang_lain);
-                    setField('neraca_modal', P.neraca.pasiva_modal);
+                    setField('modal_sebelum_input', P.neraca.modal_sebelum_input != null ? P.neraca.modal_sebelum_input : P.neraca.pasiva_modal);
+                    if (P.neraca.pencairan_kredit != null) setField('pencairan_kredit', P.neraca.pencairan_kredit);
+                    if (P.neraca.penggunaan_dana_kredit) setField('penggunaan_dana_kredit', P.neraca.penggunaan_dana_kredit);
+                    if (P.neraca.harga_aset_dibeli != null) setField('harga_aset_dibeli', P.neraca.harga_aset_dibeli);
+                    if (P.neraca.perubahan_modal_sesudah != null) setField('perubahan_modal_sesudah', P.neraca.perubahan_modal_sesudah);
+                    var chkBukti = document.getElementById('neraca_bukti_ada');
+                    if (chkBukti) chkBukti.checked = parseInt(P.neraca.bukti_transaksi_ada || 0, 10) === 1;
 
-                    // Isi rincian Tanah & Kendaraan di Neraca agar calcNeraca() tidak me-reset ke 0
+                    // Isi rincian Tanah & Kendaraan (prioritas rincian_tanah_json / rincian_kendaraan_json)
                     var tc = document.getElementById('tanah-container');
-                    if (tc && tc.querySelectorAll('input[name="tanah_nilai[]"]').length === 0 && parseFloat(P.neraca.aktiva_tanah) > 0 && typeof createTanahRow === 'function') {
-                        var tRow = createTanahRow();
-                        var tLoc = tRow.querySelector('input[name="tanah_lokasi[]"]');
-                        var tVal = tRow.querySelector('input[name="tanah_nilai[]"]');
-                        if (tLoc) tLoc.value = 'Tanah & Bangunan';
-                        if (tVal) tVal.value = P.neraca.aktiva_tanah;
-                        tc.appendChild(tRow);
+                    if (tc && tc.querySelectorAll('input[name="tanah_nilai[]"]').length === 0 && typeof createTanahRow === 'function') {
+                        var tList = [];
+                        try { if (P.neraca.rincian_tanah_json) tList = JSON.parse(P.neraca.rincian_tanah_json) || []; } catch (e) {}
+                        if (!Array.isArray(tList) || tList.length === 0) {
+                            if (parseFloat(P.neraca.aktiva_tanah) > 0) tList = [{ nama: 'Tanah & Bangunan', nilai: P.neraca.aktiva_tanah }];
+                        }
+                        tList.forEach(function (it) {
+                            var tRow = createTanahRow();
+                            var tLoc = tRow.querySelector('input[name="tanah_lokasi[]"]');
+                            var tVal = tRow.querySelector('input[name="tanah_nilai[]"]');
+                            if (tLoc) tLoc.value = it.nama || 'Tanah & Bangunan';
+                            if (tVal) tVal.value = it.nilai || 0;
+                            tc.appendChild(tRow);
+                        });
                     }
                     var kc = document.getElementById('kend-container');
-                    if (kc && kc.querySelectorAll('input[name="kendaraan_nilai[]"]').length === 0 && parseFloat(P.neraca.aktiva_kendaraan) > 0 && typeof createKendRow === 'function') {
-                        var kRow = createKendRow();
-                        var kJns = kRow.querySelector('input[name="kendaraan_jenis[]"]');
-                        var kVal = kRow.querySelector('input[name="kendaraan_nilai[]"]');
-                        if (kJns) kJns.value = 'Kendaraan Bermotor';
-                        if (kVal) kVal.value = P.neraca.aktiva_kendaraan;
-                        kc.appendChild(kRow);
+                    if (kc && kc.querySelectorAll('input[name="kendaraan_nilai[]"]').length === 0 && typeof createKendRow === 'function') {
+                        var kList = [];
+                        try { if (P.neraca.rincian_kendaraan_json) kList = JSON.parse(P.neraca.rincian_kendaraan_json) || []; } catch (e) {}
+                        if (!Array.isArray(kList) || kList.length === 0) {
+                            if (parseFloat(P.neraca.aktiva_kendaraan) > 0) kList = [{ nama: 'Kendaraan Bermotor', nilai: P.neraca.aktiva_kendaraan }];
+                        }
+                        kList.forEach(function (it) {
+                            var kRow = createKendRow();
+                            var kJns = kRow.querySelector('input[name="kendaraan_jenis[]"]');
+                            var kVal = kRow.querySelector('input[name="kendaraan_nilai[]"]');
+                            if (kJns) kJns.value = it.nama || 'Kendaraan Bermotor';
+                            if (kVal) kVal.value = it.nilai || 0;
+                            kc.appendChild(kRow);
+                        });
                     }
 
                     // Prefill Neraca Sesudah Kredit jika tersimpan
@@ -3662,9 +3949,7 @@ $PREFILL_JSON_OUT = $prefill_json ?? 'null';
                     if (P.neraca.pasiva_hutang_bank_sesudah != null) setField('neraca_pinjaman_bri_sesudah', P.neraca.pasiva_hutang_bank_sesudah);
                     if (P.neraca.pasiva_hutang_lain_sesudah != null) setField('neraca_hutang_lain_sesudah', P.neraca.pasiva_hutang_lain_sesudah);
                     if (P.neraca.pasiva_pinjaman_bawon_sesudah != null) {
-                        var plafVal = parseFloat(pg.jumlah_kredit) || 0;
-                        var bawonBase = Math.max(0, (parseFloat(P.neraca.pasiva_pinjaman_bawon_sesudah) || 0) - plafVal);
-                        setField('neraca_pinjaman_bawon_sesudah', bawonBase);
+                        setField('neraca_pinjaman_bawon_sesudah', P.neraca.pasiva_pinjaman_bawon_sesudah);
                     }
                 }
                 if (P.analisa_5c) {

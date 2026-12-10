@@ -2,6 +2,7 @@
 require_once __DIR__ . '/SimpleXlsxReader.php';
 require_once __DIR__ . '/SimpleXlsReader.php';
 require_once __DIR__ . '/../includes/functions.php';
+require_once __DIR__ . '/credit_helper.php';
 
 /**
  * AnalisisKreditImporter
@@ -120,15 +121,33 @@ class AnalisisKreditImporter
         $rawAwal = $this->reader->hasSheet('DATA AWAL NASABAH') ? $this->reader->readSheetRaw('DATA AWAL NASABAH') : [];
         $rawMaster = $this->reader->hasSheet('MASTER NASABAH') ? $this->reader->readSheetRaw('MASTER NASABAH') : [];
         $rawAnalisis = $this->reader->hasSheet('ANALISIS') ? $this->reader->readSheetRaw('ANALISIS') : [];
-        $rawTanah = $this->reader->hasSheet('TANAH BANGUNAN') ? $this->reader->readSheetRaw('TANAH BANGUNAN') : [];
-        $rawKendaraan = $this->reader->hasSheet('KENDARAAN') ? $this->reader->readSheetRaw('KENDARAAN') : [];
-        $rawDeposito2 = $this->reader->hasSheet('DEPOSITO (2)') ? $this->reader->readSheetRaw('DEPOSITO (2)') : [];
-        $rawDeposito1 = $this->reader->hasSheet('DEPOSITO') ? $this->reader->readSheetRaw('DEPOSITO') : [];
+        $rawTanah = ($this->reader->hasSheet('TANAH BANGUNAN') && !$this->reader->isSheetHidden('TANAH BANGUNAN'))
+            ? $this->reader->readSheetRaw('TANAH BANGUNAN') : [];
+        $rawKendaraan = ($this->reader->hasSheet('KENDARAAN') && !$this->reader->isSheetHidden('KENDARAAN'))
+            ? $this->reader->readSheetRaw('KENDARAAN') : [];
+        $rawDeposito2 = ($this->reader->hasSheet('DEPOSITO (2)') && !$this->reader->isSheetHidden('DEPOSITO (2)'))
+            ? $this->reader->readSheetRaw('DEPOSITO (2)') : [];
+        $rawDeposito1 = ($this->reader->hasSheet('DEPOSITO') && !$this->reader->isSheetHidden('DEPOSITO'))
+            ? $this->reader->readSheetRaw('DEPOSITO') : [];
         $rawNeraca = $this->reader->hasSheet('NERACA') ? $this->reader->readSheetRaw('NERACA') : [];
         $raw6C = $this->reader->hasSheet('6 C') ? $this->reader->readSheetRaw('6 C') : [];
         $rawScore = $this->reader->hasSheet('SCORE') ? $this->reader->readSheetRaw('SCORE') : [];
         $rawCddTdk = $this->reader->hasSheet('CDD TDK SDRHN') ? $this->reader->readSheetRaw('CDD TDK SDRHN') : [];
         $rawCddSdr = $this->reader->hasSheet('CDD SDHRN') ? $this->reader->readSheetRaw('CDD SDHRN') : [];
+
+        // Catat sheet agunan hidden yang diabaikan & #REF! errors pada workbook
+        $auditWarnings = [];
+        foreach (['KENDARAAN', 'DEPOSITO (2)', 'KIOS', 'DENAH RUMAH'] as $sh) {
+            if ($this->reader->hasSheet($sh) && $this->reader->isSheetHidden($sh)) {
+                $auditWarnings[] = ['sheet' => $sh, 'kolom' => 'Visibility', 'pesan' => "Sheet '$sh' berstatus tersembunyi (hidden) di Excel dan diabaikan agar data agunan/nasabah lain tidak ikut terimport."];
+            }
+        }
+        foreach ($this->reader->getSheetNames() as $shName) {
+            $refs = $this->reader->getRefErrors($shName);
+            if (!empty($refs)) {
+                $auditWarnings[] = ['sheet' => $shName, 'kolom' => implode(', ', array_slice($refs, 0, 6)), 'pesan' => "Ditemukan error formula #REF! pada sheet '$shName' (sel: " . implode(', ', array_slice($refs, 0, 8)) . ")."];
+            }
+        }
 
         // -----------------------------------------------------------------
         // 1. MASTER NASABAH (opsional, untuk pelengkap CIF, JK, NPWP, wilayah)
@@ -167,7 +186,6 @@ class AnalisisKreditImporter
         foreach ($this->extractDeposito($depositoRows, $namaDebitur, $alamatDefault) as $agDep) {
             $agunanList[] = $agDep;
         }
-        // Cek sheet DEPOSITO kedua jika DEPOSITO (2) dan DEPOSITO sama-sama terisi berbeda
         if (!empty($rawDeposito2) && !empty($rawDeposito1)) {
             $existingBilyet = array_column($agunanList, 'nomor_dokumen');
             foreach ($this->extractDeposito($rawDeposito1, $namaDebitur, $alamatDefault) as $agDep2) {
@@ -189,6 +207,7 @@ class AnalisisKreditImporter
 
         // Gabungkan & sinkronkan nilai antar-sheet
         $tglAnalisa = $awal['tanggal_analisa'] ?: ($score6C['tanggal'] ?? date('Y-m-d'));
+        $tglLahir = $awal['tanggal_lahir'] ?: ($masterInfo['tanggal_lahir'] ?? '');
         $nik = preg_replace('/[^\d]/', '', (string) ($awal['nik'] ?: ($masterInfo['nik'] ?? '') ?: ($cdd['nik'] ?? '')));
         $noHp = $this->normalizePhone($awal['no_hp'] ?: ($masterInfo['no_hp'] ?? '') ?: ($analisis['no_hp'] ?? ''));
         $pekerjaanText = $awal['pekerjaan'] ?: ($masterInfo['pekerjaan'] ?? '') ?: ($analisis['pekerjaan'] ?? 'WIRASWASTA');
@@ -200,69 +219,177 @@ class AnalisisKreditImporter
         $plafon = $awal['plafon'] ?: ($analisis['plafon'] ?? 0) ?: ($score6C['plafon'] ?? 0);
         $jw = $awal['jangka_waktu'] ?: ($analisis['jangka_waktu'] ?? 0) ?: ($score6C['jangka_waktu'] ?? 12);
         $sukuBunga = $awal['suku_bunga'] ?: ($analisis['suku_bunga'] ?? 0) ?: ($score6C['suku_bunga'] ?? 15.0);
-        $angsuranEst = $awal['angsuran_estimasi'] ?: ($analisis['angsuran_estimasi'] ?? 0);
-        if ($angsuranEst <= 0 && !empty($score6C['angsuran_6c'])) {
-            $angsuranEst = $score6C['angsuran_6c'];
-        }
 
         $tujuan = $awal['tujuan_pinjaman'] ?: ($analisis['tujuan_pinjaman'] ?? 'Modal Usaha / Konsumtif');
         $jenisPinjaman = $awal['jenis_pinjaman'] ?: 'KREDIT UMUM BULANAN';
         $jenisPenggunaan = $awal['jenis_penggunaan'] ?: '';
-        $sistemAngsuran = $this->detectSistemAngsuran($jenisPinjaman, $tujuan);
+        $sistemAngsuran = normalizeSistemAngsuran($this->detectSistemAngsuran($jenisPinjaman, $tujuan), $jenisPinjaman, $tujuan);
+
+        $angsuranHitung = hitungAngsuranKredit((float) $plafon, (float) $sukuBunga, (int) ($jw ?: 12), $sistemAngsuran);
+        $angsuranEst = $awal['angsuran_estimasi'] ?: ($analisis['angsuran_estimasi'] ?? 0);
+        if ($angsuranEst <= 0 && !empty($score6C['angsuran_6c'])) {
+            $angsuranEst = $score6C['angsuran_6c'];
+        }
+        if ($angsuranEst <= 0) {
+            $angsuranEst = $angsuranHitung['angsuran_bulanan'] ?? 0;
+        }
 
         $namaUsaha = $awal['nama_instansi'] ?: ($analisis['nama_usaha'] ?? '') ?: ($pekerjaanText ?: 'Usaha Debitur');
         $bidangUsaha = $analisis['bidang_usaha'] ?: ($awal['departemen_bagian'] ?: 'PERDAGANGAN');
         $alamatUsaha = $analisis['alamat_usaha'] ?: ($awal['alamat_instansi'] ?: $awal['alamat_pekerjaan']);
         $lamaUsaha = $awal['lama_usaha'] ?: ($analisis['lama_usaha'] ?? '');
 
-        $omzet = $analisis['omzet_per_bulan'] ?: ($neraca['omzet_per_bulan'] ?? 0);
-        $hpp = $analisis['hpp'] ?: ($neraca['hpp'] ?? 0);
-        $biayaTk = $analisis['biaya_tenaga_kerja'] ?: ($neraca['biaya_tenaga_kerja'] ?? 0);
-        $biayaOps = $analisis['biaya_operasional'] ?: ($neraca['biaya_operasional'] ?? 0);
+        // PRIORITAS SUMBER USAHA: sheet NERACA (perhitungan utama & tidak kena #REF!/mislink D29), fallback ke ANALISIS
+        $omzet = ($neraca['omzet_per_bulan'] ?? 0) > 0 ? $neraca['omzet_per_bulan'] : ($analisis['omzet_per_bulan'] ?? 0);
+        $hpp = ($neraca['hpp'] ?? 0) > 0 ? $neraca['hpp'] : ($analisis['hpp'] ?? 0);
+        $biayaTk = ($neraca['biaya_tenaga_kerja'] ?? 0) > 0 ? $neraca['biaya_tenaga_kerja'] : ($analisis['biaya_tenaga_kerja'] ?? 0);
+        $biayaOps = ($neraca['biaya_operasional'] ?? 0) > 0 ? $neraca['biaya_operasional'] : ($analisis['biaya_operasional'] ?? 0);
         $biayaSewa = $neraca['biaya_sewa'] ?? 0;
-        $biayaLain = $analisis['biaya_lainnya'] ?: ($neraca['biaya_lainnya'] ?? 0);
+        $biayaLain = ($neraca['biaya_lainnya'] ?? 0) > 0 ? $neraca['biaya_lainnya'] : ($analisis['biaya_lainnya'] ?? 0);
         $pendapatanLain = ($analisis['pendapatan_lain'] ?? 0) + ($analisis['pendapatan_pasangan'] ?? 0);
-        $labaBersihUsaha = $analisis['pendapatan_bersih_usaha'] ?: ($neraca['keuntungan_bersih'] ?? 0);
-        if ($labaBersihUsaha <= 0 && $omzet > 0) {
-            $labaBersihUsaha = ($omzet + $pendapatanLain) - ($hpp + $biayaTk + $biayaOps + $biayaSewa + $biayaLain);
+
+        if (($neraca['biaya_tenaga_kerja'] ?? 0) > 0 && ($analisis['biaya_tenaga_kerja'] ?? 0) > 0
+            && abs($neraca['biaya_tenaga_kerja'] - $analisis['biaya_tenaga_kerja']) > 1) {
+            $auditWarnings[] = [
+                'sheet' => 'ANALISIS vs NERACA',
+                'kolom' => 'Biaya Tenaga Kerja',
+                'pesan' => 'Ditemukan selisih referensi pada sheet ANALISIS (Rp ' . number_format($analisis['biaya_tenaga_kerja'], 0, ',', '.') . ') vs sheet NERACA (Rp ' . number_format($neraca['biaya_tenaga_kerja'], 0, ',', '.') . '). Sistem memakai sumber utama sheet NERACA.'
+            ];
         }
 
-        $pengRumahTangga = $analisis['pengeluaran_rumah_tangga'] ?: ($neraca['pengeluaran_rumah_tangga'] ?? 0);
-        $pengListrikAir = $analisis['pengeluaran_listrik_air'] ?: ($neraca['pengeluaran_listrik_air'] ?? 0);
-        $pengAngsuranBank = $analisis['pengeluaran_angsuran_bank'] ?: ($neraca['pengeluaran_angsuran_bank'] ?? 0);
-        $pengAngsuranBawon = $analisis['pengeluaran_angsuran_bawon'] ?: ($neraca['pengeluaran_angsuran_bawon'] ?? 0);
-        $pengSosial = $analisis['pengeluaran_sosial_lain'] ?: ($neraca['pengeluaran_sosial_lain'] ?? 0);
-        $totalPengeluaran = $analisis['total_pengeluaran'] ?: ($neraca['total_pengeluaran'] ?? 0);
-        if ($totalPengeluaran <= 0) {
-            $totalPengeluaran = $pengRumahTangga + $pengListrikAir + $pengAngsuranBank + $pengAngsuranBawon + $pengSosial;
-        }
-        $pendapatanBersih = $analisis['pendapatan_bersih'] ?: ($labaBersihUsaha - $totalPengeluaran);
-        $repaymentCapacity = $analisis['repayment_capacity'] ?: ($neraca['repayment_capacity'] ?? 0);
-        if ($repaymentCapacity <= 0 && $pendapatanBersih > 0) {
-            $repaymentCapacity = $pendapatanBersih * 0.75;
+        $pengRumahTangga = ($neraca['pengeluaran_rumah_tangga'] ?? 0) > 0 ? $neraca['pengeluaran_rumah_tangga'] : ($analisis['pengeluaran_rumah_tangga'] ?? 0);
+        $pengListrikAir = ($neraca['pengeluaran_listrik_air'] ?? 0) > 0 ? $neraca['pengeluaran_listrik_air'] : ($analisis['pengeluaran_listrik_air'] ?? 0);
+        $pengAngsuranBank = ($neraca['pengeluaran_angsuran_bank'] ?? 0) > 0 ? $neraca['pengeluaran_angsuran_bank'] : ($analisis['pengeluaran_angsuran_bank'] ?? 0);
+        $pengAngsuranBawon = ($neraca['pengeluaran_angsuran_bawon'] ?? 0) > 0 ? $neraca['pengeluaran_angsuran_bawon'] : ($analisis['pengeluaran_angsuran_bawon'] ?? 0);
+        $pengSosial = ($neraca['pengeluaran_sosial_lain'] ?? 0) > 0 ? $neraca['pengeluaran_sosial_lain'] : ($analisis['pengeluaran_sosial_lain'] ?? 0);
+
+        $usahaCalc = hitungAnalisisUsahaDanRepayment([
+            'omset_per_bulan' => $omzet,
+            'pendapatan_lain' => $pendapatanLain,
+            'biaya_bahan_baku' => $hpp,
+            'biaya_gaji' => $biayaTk,
+            'biaya_operasional_usaha' => $biayaOps,
+            'biaya_sewa' => $biayaSewa,
+            'biaya_lainnya' => $biayaLain,
+            'pengeluaran_rumah_tangga' => $pengRumahTangga,
+            'pengeluaran_listrik_air' => $pengListrikAir,
+            'pengeluaran_sosial_lain' => $pengSosial,
+            'cicilan_lain' => $pengAngsuranBank,
+            'angsuran_bank_wonosobo_existing' => $pengAngsuranBawon,
+            'penghasilan_profil' => $masterInfo['penghasilan_per_bulan'] ?? 0,
+            'jumlah_kredit' => $plafon,
+            'suku_bunga' => $sukuBunga,
+            'jangka_waktu' => $jw ?: 12,
+            'sistem_angsuran' => $sistemAngsuran,
+            'angsuran_diajukan' => $angsuranEst,
+        ]);
+
+        $labaBersihUsaha = $usahaCalc['keuntungan_bersih_usaha'];
+        $totalPengeluaran = $usahaCalc['total_pengeluaran_rutin'];
+        $pendapatanBersih = $usahaCalc['pendapatan_bersih'];
+        $repaymentCapacity = $usahaCalc['repayment_capacity'];
+
+        $penghasilanProfil = (float) ($masterInfo['penghasilan_per_bulan'] ?? 0);
+        if ($penghasilanProfil > 0 && $pendapatanBersih > 0 && abs($penghasilanProfil - $pendapatanBersih) > 50000) {
+            $auditWarnings[] = [
+                'sheet' => 'MASTER NASABAH vs NERACA',
+                'kolom' => 'Penghasilan Profil vs Pendapatan Bersih',
+                'pesan' => 'Penghasilan profil MASTER NASABAH (Rp ' . number_format($penghasilanProfil, 0, ',', '.') . ') berbeda dengan hasil analisis usaha/pendapatan bersih (Rp ' . number_format($pendapatanBersih, 0, ',', '.') . '). Keduanya tetap ditampilkan sesuai sumber masing-masing.'
+            ];
         }
 
-        // Neraca: jika lembar NERACA kosong, ambil taksasi/pasar dari agunan bila ada
+        // Validasi CIF vs Nasabah ID
+        $cif = trim((string) ($masterInfo['cif'] ?? ''));
+        if ($cif === '') {
+            $auditWarnings[] = [
+                'sheet' => 'MASTER NASABAH',
+                'kolom' => 'cif',
+                'pesan' => "Nomor CIF belum tersedia pada workbook (Nasabah ID '" . ($masterInfo['id_nasabah'] ?? '-') . "' tidak disamakan dengan CIF). Aplikasi akan menampilkan '-' sampai petugas melengkapi CIF."
+            ];
+        }
+
+        // Rekonstruksi logika akuntansi Neraca Sebelum & Sesudah Kredit (tanpa modal plug!)
         $aktTanah = $neraca['aktiva_tanah'] ?? 0;
         $aktKend = $neraca['aktiva_kendaraan'] ?? 0;
-        $totAkt = $neraca['total_aktiva'] ?? 0;
         $pasBank = $neraca['pasiva_hutang_bank'] ?? 0;
         $pasBawon = $neraca['pasiva_hutang_bawon'] ?? 0;
         $pasLain = $neraca['pasiva_hutang_lain'] ?? 0;
         $pasModal = $neraca['pasiva_modal'] ?? 0;
-        $totPas = $neraca['total_pasiva'] ?? 0;
+
+        $neracaEval = hitungNeracaSebelumDanSesudah([
+            'aktiva_kas' => $neraca['aktiva_kas'] ?? 0,
+            'aktiva_tabungan' => $neraca['aktiva_tabungan'] ?? 0,
+            'aktiva_tanah' => $aktTanah,
+            'aktiva_kendaraan' => $aktKend,
+            'aktiva_stok' => $neraca['aktiva_stok'] ?? 0,
+            'aktiva_lainnya' => $neraca['aktiva_lainnya'] ?? 0,
+            'pasiva_hutang_lain' => $pasLain,
+            'pasiva_hutang_bank' => $pasBank,
+            'pasiva_hutang_bawon' => $pasBawon,
+            'modal_sebelum_input' => $pasModal,
+            'aktiva_kas_sesudah' => $neraca['aktiva_kas_sesudah'] ?? null,
+            'aktiva_tabungan_sesudah' => $neraca['aktiva_tabungan_sesudah'] ?? null,
+            'aktiva_tanah_sesudah' => $neraca['aktiva_tanah_sesudah'] ?? null,
+            'aktiva_kendaraan_sesudah' => $neraca['aktiva_kendaraan_sesudah'] ?? null,
+            'aktiva_stok_sesudah' => $neraca['aktiva_stok_sesudah'] ?? null,
+            'aktiva_lainnya_sesudah' => $neraca['aktiva_lainnya_sesudah'] ?? null,
+            'pasiva_hutang_lain_sesudah' => $neraca['pasiva_hutang_lain_sesudah'] ?? null,
+            'pasiva_hutang_bank_sesudah' => $neraca['pasiva_hutang_bank_sesudah'] ?? null,
+            'pasiva_pinjaman_bawon_sesudah' => $neraca['pasiva_pinjaman_bawon_sesudah'] ?? null,
+            'pencairan_kredit' => $plafon,
+            'penggunaan_dana_kredit' => (stripos($tujuan, 'TANAH') !== false ? 'pembelian_tanah' : (stripos($tujuan, 'KENDARAAN') !== false ? 'pembelian_kendaraan' : 'modal_kerja')),
+            'harga_aset_dibeli' => 0,
+            'bukti_transaksi_ada' => 0,
+            'perubahan_modal_sesudah' => 0,
+        ], (float) $plafon, (string) $tujuan);
+
+        $totAkt = $neracaEval['sebelum']['total_aktiva'];
+        $totPas = $neracaEval['sebelum']['total_pasiva'];
+
+        $catatanNeracaSesText = implode(' ', (array) ($neracaEval['sesudah']['catatan'] ?? []));
+        if ($neracaEval['sesudah']['status'] !== 'SEIMBANG' && $catatanNeracaSesText !== '') {
+            $auditWarnings[] = [
+                'sheet' => 'NERACA SESUDAH KREDIT',
+                'kolom' => 'status_neraca_sesudah',
+                'pesan' => $catatanNeracaSesText
+            ];
+        }
+
+        // Hitung 5C & Scoring terbobot resmi Bank Wonosobo
+        $totalTaksasiAgunan = 0.0;
+        foreach ($agunanList as $agItem) {
+            $totalTaksasiAgunan += (float) ($agItem['nilai_taksasi'] ?? 0);
+        }
+        $totalKewajibanAwal = $pasLain + $pasBank + $pasBawon;
+        $scoringEval = hitungScoring5CBankWonosobo([
+            'character_score' => $score6C['character'],
+            'capacity_score' => $score6C['capacity'],
+            'capital_score' => $score6C['capital'],
+            'condition_score' => $score6C['condition'],
+            'collateral_score' => $score6C['collateral'],
+            'repayment_capacity' => $repaymentCapacity,
+            'angsuran' => $angsuranEst,
+            'total_aktiva' => $totAkt,
+            'total_hutang' => $totalKewajibanAwal,
+            'nilai_taksasi_jaminan' => $totalTaksasiAgunan,
+            'plafon' => $plafon,
+        ]);
 
         $catatanAnalisText = $neraca['catatan_text'] ?: ($score6C['catatan'] ?? '');
+        $usiaInfo = hitungUsiaPadaTanggal($tglLahir, $tglAnalisa);
 
         return [
             'format' => 'legacy_reference',
+            'audit_warnings' => $auditWarnings,
             'nasabah' => [
                 'tanggal_analisa' => $tglAnalisa,
                 'id_nasabah' => $masterInfo['id_nasabah'] ?? '',
+                'cif' => $cif,
                 'nama_debitur' => $namaDebitur,
                 'jenis_kelamin' => $jk,
                 'tempat_lahir' => $awal['tempat_lahir'] ?: ($masterInfo['tempat_lahir'] ?? ''),
-                'tanggal_lahir' => $awal['tanggal_lahir'] ?: ($masterInfo['tanggal_lahir'] ?? ''),
+                'tanggal_lahir' => $tglLahir,
+                'usia_label' => $usiaInfo['label_panjang'] ?? '',
                 'nik' => $nik,
                 'npwp' => $masterInfo['npwp'] ?? '',
                 'nib' => '',
@@ -277,6 +404,9 @@ class AnalisisKreditImporter
                 'kecamatan' => $awal['kecamatan'] ?: ($masterInfo['kecamatan'] ?? ''),
                 'kota_kabupaten' => $awal['kota_kabupaten'] ?: ($masterInfo['kabupaten'] ?? 'WONOSOBO'),
                 'kode_pos' => $masterInfo['kode_pos'] ?? '',
+                'profil_risiko' => $masterInfo['profil_risiko'] ?? '',
+                'penghasilan_profil' => $penghasilanProfil,
+                'nama_analis' => $awal['nama_analis'] ?? '',
             ],
             'pekerjaan' => [
                 'jenis_pekerjaan' => $pekerjaanText,
@@ -286,7 +416,7 @@ class AnalisisKreditImporter
                 'telepon_kantor' => $awal['telepon_kantor'] ?: ($analisis['telp_usaha'] ?? ''),
                 'departemen_bagian' => $awal['departemen_bagian'] ?: $bidangUsaha,
                 'jabatan' => $awal['jabatan'] ?: '',
-                'penghasilan_per_bulan' => $masterInfo['penghasilan_per_bulan'] ?? 0,
+                'penghasilan_per_bulan' => $penghasilanProfil,
                 'nama_pasangan' => $namaPasangan,
                 'tempat_lahir_pasangan' => $awal['tempat_lahir_pasangan'] ?? '',
                 'tanggal_lahir_pasangan' => $awal['tanggal_lahir_pasangan'] ?? '',
@@ -295,6 +425,7 @@ class AnalisisKreditImporter
             ],
             'pinjaman' => [
                 'jenis_pinjaman' => $jenisPinjaman,
+                'jenis_penggunaan' => $jenisPenggunaan,
                 'jenis_pengguna' => $jenisPenggunaan,
                 'sektor_ekonomi' => $awal['sektor_ekonomi'] ?? '',
                 'tujuan_pinjaman' => $tujuan,
@@ -317,6 +448,7 @@ class AnalisisKreditImporter
                 'harga_pokok_penjualan' => $hpp,
                 'biaya_tenaga_kerja' => $biayaTk,
                 'biaya_operasional' => $biayaOps,
+                'biaya_operasional_usaha' => $biayaOps,
                 'biaya_sewa' => $biayaSewa,
                 'biaya_transportasi' => 0,
                 'biaya_listrik_air' => 0,
@@ -330,25 +462,37 @@ class AnalisisKreditImporter
                 'aktiva_kendaraan' => $aktKend,
                 'aktiva_stok' => $neraca['aktiva_stok'] ?? 0,
                 'aktiva_lainnya' => $neraca['aktiva_lainnya'] ?? 0,
+                'rincian_tanah' => $neraca['rincian_tanah'] ?? [],
+                'rincian_kendaraan' => $neraca['rincian_kendaraan'] ?? [],
                 'total_aktiva' => $totAkt,
                 'pasiva_hutang_bank' => $pasBank,
                 'pasiva_hutang_bawon' => $pasBawon,
                 'pasiva_hutang_lain' => $pasLain,
                 'pasiva_modal' => $pasModal,
+                'modal_sebelum_input' => $pasModal,
+                'selisih_sebelum' => $neracaEval['sebelum']['selisih'],
+                'status_neraca_sebelum' => $neracaEval['sebelum']['status'],
                 'total_pasiva' => $totPas,
-                // Sesudah kredit
-                'aktiva_kas_sesudah' => $neraca['aktiva_kas_sesudah'] ?? null,
-                'aktiva_tabungan_sesudah' => $neraca['aktiva_tabungan_sesudah'] ?? null,
-                'aktiva_tanah_sesudah' => $neraca['aktiva_tanah_sesudah'] ?? null,
-                'aktiva_kendaraan_sesudah' => $neraca['aktiva_kendaraan_sesudah'] ?? null,
-                'aktiva_stok_sesudah' => $neraca['aktiva_stok_sesudah'] ?? null,
-                'aktiva_lainnya_sesudah' => $neraca['aktiva_lainnya_sesudah'] ?? null,
-                'pasiva_hutang_bank_sesudah' => $neraca['pasiva_hutang_bank_sesudah'] ?? null,
-                'pasiva_hutang_lain_sesudah' => $neraca['pasiva_hutang_lain_sesudah'] ?? null,
-                'pasiva_pinjaman_bawon_sesudah' => $neraca['pasiva_pinjaman_bawon_sesudah'] ?? null,
-                'pasiva_modal_sesudah' => $neraca['pasiva_modal_sesudah'] ?? null,
-                'total_aktiva_sesudah' => $neraca['total_aktiva_sesudah'] ?? null,
-                'total_pasiva_sesudah' => $neraca['total_pasiva_sesudah'] ?? null,
+                // Sesudah kredit (rekonstruksi akuntansi tanpa modal plug)
+                'aktiva_kas_sesudah' => $neracaEval['sesudah']['kas'],
+                'aktiva_tabungan_sesudah' => $neracaEval['sesudah']['tabungan'],
+                'aktiva_tanah_sesudah' => $neracaEval['sesudah']['tanah'],
+                'aktiva_kendaraan_sesudah' => $neracaEval['sesudah']['kendaraan'],
+                'aktiva_stok_sesudah' => $neracaEval['sesudah']['stok'],
+                'aktiva_lainnya_sesudah' => $neracaEval['sesudah']['lainnya'],
+                'pasiva_hutang_bank_sesudah' => $neracaEval['sesudah']['pinjaman_bank_lain'],
+                'pasiva_hutang_lain_sesudah' => $neracaEval['sesudah']['pajak_pbb'],
+                'pasiva_pinjaman_bawon_sesudah' => $neracaEval['sesudah']['pinjaman_bawon'],
+                'pasiva_modal_sesudah' => $neracaEval['sesudah']['modal'],
+                'total_aktiva_sesudah' => $neracaEval['sesudah']['total_aktiva'],
+                'total_pasiva_sesudah' => $neracaEval['sesudah']['total_pasiva'],
+                'pencairan_kredit' => $neracaEval['sesudah']['pencairan_kredit'],
+                'penggunaan_dana_kredit' => $neracaEval['sesudah']['penggunaan_dana_kredit'],
+                'harga_aset_dibeli' => $neracaEval['sesudah']['harga_aset_dibeli'],
+                'bukti_transaksi_ada' => $neracaEval['sesudah']['bukti_transaksi_ada'] ? 1 : 0,
+                'selisih_sesudah' => $neracaEval['sesudah']['selisih'],
+                'status_neraca_sesudah' => $neracaEval['sesudah']['status'],
+                'catatan_neraca_sesudah' => $catatanNeracaSesText,
                 // Cashflow pengeluaran
                 'pengeluaran_rumah_tangga' => $pengRumahTangga,
                 'pengeluaran_listrik_air' => $pengListrikAir,
@@ -368,19 +512,24 @@ class AnalisisKreditImporter
                 'score_condition' => $score6C['condition'],
                 'score_constraint' => $score6C['constraint'],
                 'total_score_excel' => $score6C['total_score'],
+                'weighted_score' => $scoringEval['weighted_score'],
+                'keputusan_score' => $scoringEval['keputusan'],
+                'capacity_ratio' => $scoringEval['capacity_ratio'],
+                'capital_ratio' => $scoringEval['capital_ratio'],
+                'collateral_ratio' => $scoringEval['collateral_ratio'],
                 'kesimpulan_6c' => $catatanAnalisText ?: 'Memenuhi syarat kelayakan kredit.',
-                'rekomendasi_6c' => $score6C['rekomendasi'],
+                'rekomendasi_6c' => $scoringEval['keputusan'],
                 'catatan_character' => $analisis['indikasi_karakter'] ? ('Karakter ' . $analisis['indikasi_karakter'] . ', gaya hidup ' . ($analisis['gaya_hidup'] ?: '-')) : '',
-                'catatan_capacity' => '',
-                'catatan_capital' => '',
-                'catatan_collateral' => '',
+                'catatan_capacity' => 'RPC Rp ' . number_format($repaymentCapacity, 0, ',', '.') . ' vs Angsuran Rp ' . number_format($angsuranEst, 0, ',', '.') . ' (' . $scoringEval['capacity_ratio'] . '%)',
+                'catatan_capital' => 'Aktiva Rp ' . number_format($totAkt, 0, ',', '.') . ' vs Hutang Rp ' . number_format($totalKewajibanAwal, 0, ',', '.'),
+                'catatan_collateral' => 'Taksasi Agunan Rp ' . number_format($totalTaksasiAgunan, 0, ',', '.') . ' vs Plafon Rp ' . number_format($plafon, 0, ',', '.') . ' (' . $scoringEval['collateral_ratio'] . '%)',
                 'catatan_condition' => '',
                 'catatan_constraint' => '',
             ],
             'cdd' => $cdd,
             'catatan_analis' => [
                 'hasil_survei' => $catatanAnalisText ?: 'Peninjauan objek dan usaha telah dilaksanakan.',
-                'rekomendasi_analis' => $score6C['rekomendasi'],
+                'rekomendasi_analis' => $scoringEval['keputusan'],
                 'keterangan_tambahan' => $catatanAnalisText,
             ]
         ];
@@ -393,11 +542,12 @@ class AnalisisKreditImporter
     private function extractMasterNasabah(array $raw): array
     {
         $res = [
-            'id_nasabah' => '', 'nama' => '', 'status_perkawinan' => null,
+            'id_nasabah' => '', 'cif' => '', 'nama' => '', 'status_perkawinan' => null,
             'jenis_kelamin' => null, 'tempat_lahir' => '', 'tanggal_lahir' => '',
             'nik' => '', 'npwp' => '', 'ibu_kandung' => '', 'alamat' => '',
             'kelurahan' => '', 'kecamatan' => '', 'kabupaten' => '',
-            'kode_pos' => '', 'no_hp' => '', 'pekerjaan' => '', 'penghasilan_per_bulan' => 0,
+            'kode_pos' => '', 'no_hp' => '', 'pekerjaan' => '',
+            'penghasilan_per_bulan' => 0, 'profil_risiko' => '',
         ];
         if (empty($raw)) {
             return $res;
@@ -414,6 +564,8 @@ class AnalisisKreditImporter
 
                 if (stripos($lbl, 'Nasabah ID') !== false && $valAfter !== '') {
                     $res['id_nasabah'] = $valAfter;
+                } elseif (preg_match('/^No\.?\s*CIF|^CIF\s*:/i', $lbl) && $valAfter !== '' && $valAfter !== '-') {
+                    $res['cif'] = $valAfter;
                 } elseif (preg_match('/^Nama\s*:/i', $lbl) && $valAfter !== '') {
                     $res['nama'] = $valAfter;
                 } elseif (preg_match('/^Status\s*:/i', $lbl) && $valAfter !== '') {
@@ -461,6 +613,8 @@ class AnalisisKreditImporter
                     $res['pekerjaan'] = $valAfter;
                 } elseif (stripos($lbl, 'Penghasilan / Bulan') !== false) {
                     $res['penghasilan_per_bulan'] = SimpleXlsxReader::parseCurrencyValue($valAfter);
+                } elseif (stripos($lbl, 'Profil Resiko') !== false || stripos($lbl, 'Profil Risiko') !== false) {
+                    $res['profil_risiko'] = strtoupper($valAfter);
                 }
             }
         }
@@ -479,7 +633,7 @@ class AnalisisKreditImporter
             'plafon' => 0.0, 'jangka_waktu' => 0, 'suku_bunga' => 0.0, 'angsuran_estimasi' => 0.0,
             'alamat_domisili' => '', 'ibu_kandung' => '', 'nama_instansi' => '', 'alamat_instansi' => '',
             'telepon_kantor' => '', 'departemen_bagian' => '', 'jabatan' => '', 'lama_usaha' => '',
-            'tujuan_pinjaman' => '', 'pinjaman_ke' => 1, 'jenis_pinjaman' => '', 'jenis_penggunaan' => '',
+            'tujuan_pinjaman' => '', 'nama_analis' => '', 'pinjaman_ke' => 1, 'jenis_pinjaman' => '', 'jenis_penggunaan' => '',
             'sektor_ekonomi' => '',
         ];
         if (empty($raw)) {
@@ -583,6 +737,8 @@ class AnalisisKreditImporter
                 $out['lama_usaha'] = $val;
             } elseif (strpos($lbl, 'TUJUAN PINJAMAN') !== false) {
                 $out['tujuan_pinjaman'] = $val;
+            } elseif ($lbl === 'ANALIS' || strpos($lbl, 'NAMA ANALIS') !== false) {
+                $out['nama_analis'] = $val;
             } elseif (strpos($lbl, 'PINJAMAN KE') !== false) {
                 $out['pinjaman_ke'] = (int) preg_replace('/[^\d]/', '', $val) ?: 1;
             } elseif (strpos($lbl, 'JENIS PINJAMAN') !== false) {
@@ -717,6 +873,7 @@ class AnalisisKreditImporter
         $out = [
             'aktiva_kas' => 0.0, 'aktiva_tabungan' => 0.0, 'aktiva_tanah' => 0.0,
             'aktiva_kendaraan' => 0.0, 'aktiva_stok' => 0.0, 'aktiva_lainnya' => 0.0,
+            'rincian_tanah' => [], 'rincian_kendaraan' => [],
             'total_aktiva' => 0.0, 'pasiva_hutang_bank' => 0.0, 'pasiva_hutang_bawon' => 0.0,
             'pasiva_hutang_lain' => 0.0, 'pasiva_modal' => 0.0, 'total_pasiva' => 0.0,
             'aktiva_kas_sesudah' => null, 'aktiva_tabungan_sesudah' => null,
@@ -795,11 +952,19 @@ class AnalisisKreditImporter
                 }
             } elseif ($lblAkt !== '' && !in_array($lblAkt, ['SEBELUM KREDIT', 'NERACA', 'AKTIVA'], true) && $valAkt > 0) {
                 if ($aktSection === 'tanah') {
-                    if ($phase === 'sebelum') $out['aktiva_tanah'] += $valAkt;
-                    else $out['aktiva_tanah_sesudah'] += $valAkt;
+                    if ($phase === 'sebelum') {
+                        $out['aktiva_tanah'] += $valAkt;
+                        $out['rincian_tanah'][] = ['nama' => trim((string) ($cells[1] ?? '')), 'nilai' => $valAkt];
+                    } else {
+                        $out['aktiva_tanah_sesudah'] += $valAkt;
+                    }
                 } elseif ($aktSection === 'kendaraan') {
-                    if ($phase === 'sebelum') $out['aktiva_kendaraan'] += $valAkt;
-                    else $out['aktiva_kendaraan_sesudah'] += $valAkt;
+                    if ($phase === 'sebelum') {
+                        $out['aktiva_kendaraan'] += $valAkt;
+                        $out['rincian_kendaraan'][] = ['nama' => trim((string) ($cells[1] ?? '')), 'nilai' => $valAkt];
+                    } else {
+                        $out['aktiva_kendaraan_sesudah'] += $valAkt;
+                    }
                 }
             }
 
@@ -958,7 +1123,7 @@ class AnalisisKreditImporter
             $luasTanah = $d['luas_tanah_pasar'] ?: $d['luas_tanah_sppt'];
             $nilaiPasar = $d['nilai_pasar'] ?: $d['nilai_wajar_sppt'] ?: $d['nilai_taksasi'];
             $nilaiTaksasi = $d['nilai_taksasi'] ?: $d['nilai_taksasi_sppt'];
-            $nilaiLik = $d['nilai_likuidasi'] ?: ($nilaiTaksasi * 0.70);
+            $nilaiLik = $d['nilai_likuidasi'] ?: ($nilaiPasar * 0.55);
 
             $items[] = [
                 'jenis_agunan' => 'tanah_bangunan',
@@ -1491,6 +1656,13 @@ class AnalisisKreditImporter
             }
         }
 
+        // 6. Audit Warnings (hidden sheets, #REF!, CIF kosong, perbedaan profil penghasilan, neraca sesudah)
+        foreach (($data['audit_warnings'] ?? []) as $aw) {
+            if (!empty($aw['pesan'])) {
+                $warnings[] = $aw;
+            }
+        }
+
         return [
             'is_valid' => empty($errors),
             'errors' => $errors,
@@ -1554,30 +1726,29 @@ class AnalisisKreditImporter
         }
 
         $pinjamanKe = (int) ($pinjaman['pinjaman_ke'] ?? 1) ?: 1;
-        $jenisKredit = $this->mapJenisKreditForm(
-            (string) ($pinjaman['jenis_pinjaman'] ?? ''),
-            (string) ($pinjaman['jenis_pengguna'] ?? ''),
+        $jenisPinjaman = trim((string) ($pinjaman['jenis_pinjaman'] ?? ''));
+        $jenisPenggunaan = trim((string) ($pinjaman['jenis_penggunaan'] ?? $pinjaman['jenis_pengguna'] ?? ''));
+        $sektorEkonomi = trim((string) ($pinjaman['sektor_ekonomi'] ?? ''));
+        $jenisKredit = $this->mapJenisKreditForm($jenisPinjaman, $jenisPenggunaan, (string) ($pinjaman['tujuan_pinjaman'] ?? ''));
+        $sistemAngsuran = normalizeSistemAngsuran(
+            (string) ($pinjaman['sistem_angsuran'] ?? 'ANUITAS'),
+            $jenisPinjaman,
             (string) ($pinjaman['tujuan_pinjaman'] ?? '')
         );
-        $sistemAngsuran = strtoupper(trim((string) ($pinjaman['sistem_angsuran'] ?? 'ANUITAS')));
         $jangkaTempo = (strpos($sistemAngsuran, 'TEMPO') !== false) ? 12 : 1;
         $tujuanKredit = strtoupper(trim((string) ($pinjaman['tujuan_pinjaman'] ?? 'MODAL USAHA / KONSUMTIF')));
 
         $pekerjaanText = strtoupper(trim((string) ($pekerjaan['jenis_pekerjaan'] ?? 'WIRASWASTA')));
         $jenisPekerjaanForm = $this->mapJenisPekerjaanForm($pekerjaanText);
 
-        // Hitung estimasi angsuran jika belum ada
+        // Hitung estimasi angsuran menggunakan engine resmi 4 sistem
+        $angsuranHitung = hitungAngsuranKredit($plafon, $sukuBunga, $jw, $sistemAngsuran, $jangkaTempo);
         $angsuranDiajukan = SimpleXlsxReader::parseCurrencyValue($pinjaman['angsuran_total_estimasi'] ?? 0);
-        if ($angsuranDiajukan <= 0 && $plafon > 0 && $jw > 0) {
-            $bungaBulan = ($sukuBunga / 100) / 12;
-            if ($bungaBulan > 0) {
-                $angsuranDiajukan = round($plafon * ($bungaBulan / (1 - pow(1 + $bungaBulan, -$jw))), 2);
-            } else {
-                $angsuranDiajukan = round($plafon / $jw, 2);
-            }
+        if ($angsuranDiajukan <= 0) {
+            $angsuranDiajukan = $angsuranHitung['angsuran_bulanan'] ?? 0;
         }
 
-        // Data Usaha & Cashflow (sinkron dengan form_umum.php & save_section.php)
+        // Data Usaha & Cashflow (sinkron 1 sumber kebenaran dengan NERACA & credit_helper.php)
         $omzetBulan = SimpleXlsxReader::parseCurrencyValue($usaha['omzet_per_bulan'] ?? 0);
         $pendapatanLain = SimpleXlsxReader::parseCurrencyValue($usaha['pendapatan_lain'] ?? 0);
         $biayaBahanBaku = SimpleXlsxReader::parseCurrencyValue($usaha['harga_pokok_penjualan'] ?? 0);
@@ -1586,46 +1757,43 @@ class AnalisisKreditImporter
         $biayaTransport = SimpleXlsxReader::parseCurrencyValue($usaha['biaya_transportasi'] ?? 0);
         $biayaListrikAir = SimpleXlsxReader::parseCurrencyValue($usaha['biaya_listrik_air'] ?? 0);
         $biayaLainnya = SimpleXlsxReader::parseCurrencyValue($usaha['biaya_lainnya'] ?? 0);
-        $biayaOpsInput = SimpleXlsxReader::parseCurrencyValue($usaha['biaya_operasional'] ?? 0);
-
-        $rincianBiayaSum = $biayaBahanBaku + $biayaGaji + $biayaSewa + $biayaTransport + $biayaListrikAir + $biayaLainnya;
-        if ($biayaOpsInput > 0) {
-            // Jika sheet punya biaya_operasional terpisah, masukkan ke biaya_lainnya agar form_umum tidak kehilangan nilainya saat edit
-            if ($rincianBiayaSum > 0) {
-                $biayaLainnya += $biayaOpsInput;
-                $biayaOperasional = $rincianBiayaSum + $biayaOpsInput;
-            } else {
-                $biayaLainnya = $biayaOpsInput;
-                $biayaOperasional = $biayaOpsInput;
-            }
-        } else {
-            $biayaOperasional = $rincianBiayaSum;
-        }
-
-        $labaBersih = SimpleXlsxReader::parseCurrencyValue($usaha['pendapatan_bersih_usaha'] ?? 0);
-        if ($labaBersih <= 0 && ($omzetBulan + $pendapatanLain) > 0) {
-            $labaBersih = ($omzetBulan + $pendapatanLain) - $biayaOperasional;
-        }
+        $biayaOpsUsaha = SimpleXlsxReader::parseCurrencyValue($usaha['biaya_operasional_usaha'] ?? $usaha['biaya_operasional'] ?? 0);
 
         $pengRt = SimpleXlsxReader::parseCurrencyValue($keuangan['pengeluaran_rumah_tangga'] ?? 0);
         $pengListrik = SimpleXlsxReader::parseCurrencyValue($keuangan['pengeluaran_listrik_air'] ?? 0);
         $pengSosial = SimpleXlsxReader::parseCurrencyValue($keuangan['pengeluaran_sosial_lain'] ?? 0);
-        $cicilanLain = SimpleXlsxReader::parseCurrencyValue($keuangan['pengeluaran_angsuran_bank'] ?? 0)
-            + SimpleXlsxReader::parseCurrencyValue($keuangan['pengeluaran_angsuran_bawon'] ?? 0);
+        $cicilanBankLain = SimpleXlsxReader::parseCurrencyValue($keuangan['pengeluaran_angsuran_bank'] ?? 0);
+        $angsuranBawonExisting = SimpleXlsxReader::parseCurrencyValue($keuangan['pengeluaran_angsuran_bawon'] ?? 0);
 
-        // Di form_umum & save_section: total_pengeluaran_tetap = biaya_hidup + cicilan_lain
+        $usahaEval = hitungAnalisisUsahaDanRepayment([
+            'omset_per_bulan' => $omzetBulan,
+            'pendapatan_lain' => $pendapatanLain,
+            'biaya_bahan_baku' => $biayaBahanBaku,
+            'biaya_gaji' => $biayaGaji,
+            'biaya_operasional_usaha' => $biayaOpsUsaha,
+            'biaya_sewa' => $biayaSewa,
+            'biaya_transportasi' => $biayaTransport,
+            'biaya_listrik' => $biayaListrikAir,
+            'biaya_lainnya' => $biayaLainnya,
+            'pengeluaran_rumah_tangga' => $pengRt,
+            'pengeluaran_listrik_air' => $pengListrik,
+            'pengeluaran_sosial_lain' => $pengSosial,
+            'cicilan_lain' => $cicilanBankLain,
+            'angsuran_bank_wonosobo_existing' => $angsuranBawonExisting,
+            'jumlah_kredit' => $plafon,
+            'suku_bunga' => $sukuBunga,
+            'jangka_waktu' => $jw,
+            'sistem_angsuran' => $sistemAngsuran,
+            'angsuran_diajukan' => $angsuranDiajukan,
+        ]);
+
+        $biayaOperasional = $usahaEval['total_biaya_usaha'];
+        $labaBersih = $usahaEval['keuntungan_bersih_usaha'];
         $biayaHidup = $pengRt + $pengListrik + $pengSosial;
-        $totalPengeluaranExcel = SimpleXlsxReader::parseCurrencyValue($keuangan['total_pengeluaran'] ?? 0);
-        if ($biayaHidup <= 0 && $totalPengeluaranExcel > $cicilanLain) {
-            $biayaHidup = $totalPengeluaranExcel - $cicilanLain;
-        }
-        $totalPengeluaranTetap = $biayaHidup + $cicilanLain;
-
-        $netCashflow = $labaBersih - $totalPengeluaranTetap;
-        $repaymentCapacity = SimpleXlsxReader::parseCurrencyValue($keuangan['repayment_capacity'] ?? 0);
-        if ($repaymentCapacity <= 0) {
-            $repaymentCapacity = $netCashflow > 0 ? round($netCashflow * 0.75, 2) : 0;
-        }
+        $cicilanLain = $cicilanBankLain;
+        $totalPengeluaranTetap = $usahaEval['total_pengeluaran_rutin'];
+        $netCashflow = $usahaEval['pendapatan_bersih'];
+        $repaymentCapacity = $usahaEval['repayment_capacity'];
 
         $statusKelayakan = 'LAYAK';
         if ($angsuranDiajukan > 0) {
@@ -1686,6 +1854,12 @@ class AnalisisKreditImporter
                 'pekerjaan' => $pekerjaanText,
                 'jenis_pekerjaan' => $jenisPekerjaanForm,
                 'id_nasabah' => trim((string) ($nasabah['id_nasabah'] ?? '')),
+                'cif' => trim((string) ($nasabah['cif'] ?? '')),
+                'jenis_kelamin' => strtoupper(trim((string) ($nasabah['jenis_kelamin'] ?? ''))),
+                'kode_pos' => trim((string) ($nasabah['kode_pos'] ?? '')),
+                'profil_risiko' => strtoupper(trim((string) ($nasabah['profil_risiko'] ?? ''))),
+                'penghasilan_profil' => SimpleXlsxReader::parseCurrencyValue($nasabah['penghasilan_profil'] ?? ($pekerjaan['penghasilan_per_bulan'] ?? 0)),
+                'nama_analis' => trim((string) ($nasabah['nama_analis'] ?? '')),
                 'alamat_pekerjaan' => strtoupper(trim((string) ($pekerjaan['alamat_pekerjaan'] ?? ''))),
                 'nama_instansi' => strtoupper(trim((string) ($pekerjaan['nama_instansi_usaha'] ?? ''))),
                 'alamat_instansi' => strtoupper(trim((string) ($pekerjaan['alamat_instansi'] ?? $pekerjaan['alamat_pekerjaan'] ?? ''))),
@@ -1693,8 +1867,10 @@ class AnalisisKreditImporter
                 'departemen_bagian' => strtoupper(trim((string) ($pekerjaan['departemen_bagian'] ?? ''))),
                 'jabatan' => strtoupper(trim((string) ($pekerjaan['jabatan'] ?? ''))),
                 'nama_usaha' => strtoupper(trim((string) ($usaha['nama_usaha'] ?? ''))),
+                'alamat_usaha' => strtoupper(trim((string) ($usaha['alamat_usaha'] ?? ''))),
                 'bidang_usaha' => strtoupper(trim((string) ($usaha['bidang_usaha'] ?? ''))),
                 'lama_usaha' => strtoupper(trim((string) ($usaha['lama_usaha'] ?? ''))),
+                'status_kepemilikan_usaha' => strtoupper(trim((string) ($usaha['status_kepemilikan_usaha'] ?? ''))),
                 'omset_per_bulan' => $omzetBulan,
                 'pendapatan_lain' => $pendapatanLain,
                 'biaya_bahan_baku' => $biayaBahanBaku,
@@ -1704,11 +1880,16 @@ class AnalisisKreditImporter
                 'biaya_sewa' => $biayaSewa,
                 'biaya_transportasi' => $biayaTransport,
                 'biaya_lainnya' => $biayaLainnya,
+                'biaya_operasional_usaha' => $biayaOpsUsaha,
                 'biaya_operasional' => $biayaOperasional,
                 'laba_bersih' => $labaBersih,
                 'cashflow_usaha' => $labaBersih,
                 'repayment_capacity' => $repaymentCapacity,
                 'repayment_capacity_dihitung' => $repaymentCapacity,
+                'pengeluaran_rumah_tangga' => $pengRt,
+                'pengeluaran_listrik_air' => $pengListrik,
+                'pengeluaran_sosial_lain' => $pengSosial,
+                'angsuran_bank_wonosobo_existing' => $angsuranBawonExisting,
                 'biaya_hidup' => $biayaHidup,
                 'cicilan_lain' => $cicilanLain,
                 'total_pengeluaran_tetap' => $totalPengeluaranTetap,
@@ -1721,6 +1902,10 @@ class AnalisisKreditImporter
                 'pinjaman_ke' => $pinjamanKe,
                 'angsuran_diajukan' => $angsuranDiajukan,
                 'jenis_kredit' => $jenisKredit,
+                'jenis_pinjaman' => strtoupper($jenisPinjaman),
+                'jenis_penggunaan' => strtoupper($jenisPenggunaan),
+                'sektor_ekonomi' => strtoupper($sektorEkonomi),
+                'sistem_angsuran' => $sistemAngsuran,
                 'jenis_jaminan' => $jenisJaminanUtama,
                 'status_kelayakan' => $statusKelayakan,
                 'status_pengajuan' => 'draft',
@@ -1746,47 +1931,20 @@ class AnalisisKreditImporter
                 throw new Exception("Gagal membuat data pengajuan kredit baru.");
             }
 
-            // 2. INSERT KE analisa_neraca (sebelum + sesudah kredit)
+            // 2. INSERT KE analisa_neraca (sebelum + sesudah kredit, tanpa modal auto-plug)
             $aktKas = SimpleXlsxReader::parseCurrencyValue($keuangan['aktiva_kas'] ?? 0);
             $aktTab = SimpleXlsxReader::parseCurrencyValue($keuangan['aktiva_tabungan'] ?? 0);
             $aktTan = SimpleXlsxReader::parseCurrencyValue($keuangan['aktiva_tanah'] ?? 0);
             $aktKen = SimpleXlsxReader::parseCurrencyValue($keuangan['aktiva_kendaraan'] ?? 0);
             $aktStk = SimpleXlsxReader::parseCurrencyValue($keuangan['aktiva_stok'] ?? 0);
             $aktLain = SimpleXlsxReader::parseCurrencyValue($keuangan['aktiva_lainnya'] ?? 0);
-            $totAkt = SimpleXlsxReader::parseCurrencyValue($keuangan['total_aktiva'] ?? 0);
-            if ($totAkt <= 0) {
-                $totAkt = $aktKas + $aktTab + $aktTan + $aktKen + $aktStk + $aktLain;
-            }
 
-            $pasBank = SimpleXlsxReader::parseCurrencyValue($keuangan['pasiva_hutang_bank'] ?? 0)
-                + SimpleXlsxReader::parseCurrencyValue($keuangan['pasiva_hutang_bawon'] ?? 0);
+            $pasBank = SimpleXlsxReader::parseCurrencyValue($keuangan['pasiva_hutang_bank'] ?? 0);
+            $pasBawon = SimpleXlsxReader::parseCurrencyValue($keuangan['pasiva_hutang_bawon'] ?? 0);
             $pasLain = SimpleXlsxReader::parseCurrencyValue($keuangan['pasiva_hutang_lain'] ?? 0);
-            $pasModal = SimpleXlsxReader::parseCurrencyValue($keuangan['pasiva_modal'] ?? 0);
-            $totPas = SimpleXlsxReader::parseCurrencyValue($keuangan['total_pasiva'] ?? 0);
-            if ($totPas <= 0) {
-                $totPas = $pasBank + $pasLain + $pasModal;
-            }
-            if ($pasModal == 0 && $totAkt > 0) {
-                $pasModal = $totAkt - ($pasBank + $pasLain);
-                $totPas = $totAkt;
-            }
+            $modalInput = SimpleXlsxReader::parseCurrencyValue($keuangan['modal_sebelum_input'] ?? ($keuangan['pasiva_modal'] ?? 0));
 
-            $aktKasSes = ($keuangan['aktiva_kas_sesudah'] ?? null) !== null ? SimpleXlsxReader::parseCurrencyValue($keuangan['aktiva_kas_sesudah']) : ($aktKas + $plafon);
-            $aktTabSes = ($keuangan['aktiva_tabungan_sesudah'] ?? null) !== null ? SimpleXlsxReader::parseCurrencyValue($keuangan['aktiva_tabungan_sesudah']) : $aktTab;
-            $aktTanSes = ($keuangan['aktiva_tanah_sesudah'] ?? null) !== null ? SimpleXlsxReader::parseCurrencyValue($keuangan['aktiva_tanah_sesudah']) : $aktTan;
-            $aktKenSes = ($keuangan['aktiva_kendaraan_sesudah'] ?? null) !== null ? SimpleXlsxReader::parseCurrencyValue($keuangan['aktiva_kendaraan_sesudah']) : $aktKen;
-            $aktStkSes = ($keuangan['aktiva_stok_sesudah'] ?? null) !== null ? SimpleXlsxReader::parseCurrencyValue($keuangan['aktiva_stok_sesudah']) : $aktStk;
-            $aktLainSes = ($keuangan['aktiva_lainnya_sesudah'] ?? null) !== null ? SimpleXlsxReader::parseCurrencyValue($keuangan['aktiva_lainnya_sesudah']) : $aktLain;
-            $totAktSes = ($keuangan['total_aktiva_sesudah'] ?? null) !== null ? SimpleXlsxReader::parseCurrencyValue($keuangan['total_aktiva_sesudah']) : ($aktKasSes + $aktTabSes + $aktTanSes + $aktKenSes + $aktStkSes + $aktLainSes);
-
-            $pasBankSes = ($keuangan['pasiva_hutang_bank_sesudah'] ?? null) !== null ? SimpleXlsxReader::parseCurrencyValue($keuangan['pasiva_hutang_bank_sesudah']) : SimpleXlsxReader::parseCurrencyValue($keuangan['pasiva_hutang_bank'] ?? 0);
-            $pasLainSes = ($keuangan['pasiva_hutang_lain_sesudah'] ?? null) !== null ? SimpleXlsxReader::parseCurrencyValue($keuangan['pasiva_hutang_lain_sesudah']) : $pasLain;
-            $pasBawonSes = ($keuangan['pasiva_pinjaman_bawon_sesudah'] ?? null) !== null ? SimpleXlsxReader::parseCurrencyValue($keuangan['pasiva_pinjaman_bawon_sesudah']) : (SimpleXlsxReader::parseCurrencyValue($keuangan['pasiva_hutang_bawon'] ?? 0) + $plafon);
-            $pasModalSes = ($keuangan['pasiva_modal_sesudah'] ?? null) !== null ? SimpleXlsxReader::parseCurrencyValue($keuangan['pasiva_modal_sesudah']) : ($totAktSes - ($pasBankSes + $pasLainSes + $pasBawonSes));
-            $totPasSes = ($keuangan['total_pasiva_sesudah'] ?? null) !== null ? SimpleXlsxReader::parseCurrencyValue($keuangan['total_pasiva_sesudah']) : ($pasBankSes + $pasLainSes + $pasBawonSes + $pasModalSes);
-
-            $neracaData = [
-                'id_pengajuan' => $idPengajuan,
+            $neracaEval = hitungNeracaSebelumDanSesudah([
                 'aktiva_kas' => $aktKas,
                 'aktiva_tabungan' => $aktTab,
                 'aktiva_tanah' => $aktTan,
@@ -1794,22 +1952,64 @@ class AnalisisKreditImporter
                 'aktiva_stok' => $aktStk,
                 'aktiva_lainnya' => $aktLain,
                 'pasiva_hutang_bank' => $pasBank,
+                'pasiva_hutang_bawon' => $pasBawon,
                 'pasiva_hutang_lain' => $pasLain,
-                'pasiva_modal' => $pasModal,
-                'total_aktiva' => $totAkt,
-                'total_pasiva' => $totPas,
-                'aktiva_kas_sesudah' => $aktKasSes,
-                'aktiva_tabungan_sesudah' => $aktTabSes,
-                'aktiva_tanah_sesudah' => $aktTanSes,
-                'aktiva_kendaraan_sesudah' => $aktKenSes,
-                'aktiva_stok_sesudah' => $aktStkSes,
-                'aktiva_lainnya_sesudah' => $aktLainSes,
-                'pasiva_hutang_bank_sesudah' => $pasBankSes,
-                'pasiva_hutang_lain_sesudah' => $pasLainSes,
-                'pasiva_pinjaman_bawon_sesudah' => $pasBawonSes,
-                'pasiva_modal_sesudah' => $pasModalSes,
-                'total_aktiva_sesudah' => $totAktSes,
-                'total_pasiva_sesudah' => $totPasSes,
+                'modal_sebelum_input' => $modalInput,
+                'aktiva_kas_sesudah' => $keuangan['aktiva_kas_sesudah'] ?? null,
+                'aktiva_tabungan_sesudah' => $keuangan['aktiva_tabungan_sesudah'] ?? null,
+                'aktiva_tanah_sesudah' => $keuangan['aktiva_tanah_sesudah'] ?? null,
+                'aktiva_kendaraan_sesudah' => $keuangan['aktiva_kendaraan_sesudah'] ?? null,
+                'aktiva_stok_sesudah' => $keuangan['aktiva_stok_sesudah'] ?? null,
+                'aktiva_lainnya_sesudah' => $keuangan['aktiva_lainnya_sesudah'] ?? null,
+                'pasiva_hutang_bank_sesudah' => $keuangan['pasiva_hutang_bank_sesudah'] ?? null,
+                'pasiva_hutang_lain_sesudah' => $keuangan['pasiva_hutang_lain_sesudah'] ?? null,
+                'pasiva_pinjaman_bawon_sesudah' => $keuangan['pasiva_pinjaman_bawon_sesudah'] ?? null,
+                'pencairan_kredit' => $keuangan['pencairan_kredit'] ?? $plafon,
+                'penggunaan_dana_kredit' => $keuangan['penggunaan_dana_kredit'] ?? '',
+                'harga_aset_dibeli' => $keuangan['harga_aset_dibeli'] ?? 0,
+                'bukti_transaksi_ada' => $keuangan['bukti_transaksi_ada'] ?? 0,
+            ], $plafon, $tujuanKredit);
+
+            $neracaData = [
+                'id_pengajuan' => $idPengajuan,
+                'aktiva_kas' => $neracaEval['sebelum']['kas'],
+                'aktiva_tabungan' => $neracaEval['sebelum']['tabungan'],
+                'aktiva_tanah' => $neracaEval['sebelum']['tanah'],
+                'aktiva_kendaraan' => $neracaEval['sebelum']['kendaraan'],
+                'aktiva_stok' => $neracaEval['sebelum']['stok'],
+                'aktiva_lainnya' => $neracaEval['sebelum']['lainnya'],
+                'rincian_tanah_json' => !empty($keuangan['rincian_tanah']) ? json_encode($keuangan['rincian_tanah'], JSON_UNESCAPED_UNICODE) : null,
+                'rincian_kendaraan_json' => !empty($keuangan['rincian_kendaraan']) ? json_encode($keuangan['rincian_kendaraan'], JSON_UNESCAPED_UNICODE) : null,
+                'pasiva_hutang_bank' => $neracaEval['sebelum']['pinjaman_bank_lain'],
+                'pasiva_hutang_bawon' => $neracaEval['sebelum']['pinjaman_bawon'],
+                'pasiva_hutang_lain' => $neracaEval['sebelum']['pajak_pbb'],
+                'pasiva_modal' => $neracaEval['sebelum']['modal'] ?? 0,
+                'modal_sebelum_input' => $neracaEval['sebelum']['modal'] ?? 0,
+                'selisih_sebelum' => $neracaEval['sebelum']['selisih'],
+                'status_neraca_sebelum' => $neracaEval['sebelum']['status'],
+                'total_aktiva' => $neracaEval['sebelum']['total_aktiva'],
+                'total_pasiva' => $neracaEval['sebelum']['total_pasiva'],
+                'aktiva_kas_sesudah' => $neracaEval['sesudah']['kas'],
+                'aktiva_tabungan_sesudah' => $neracaEval['sesudah']['tabungan'],
+                'aktiva_tanah_sesudah' => $neracaEval['sesudah']['tanah'],
+                'aktiva_kendaraan_sesudah' => $neracaEval['sesudah']['kendaraan'],
+                'aktiva_stok_sesudah' => $neracaEval['sesudah']['stok'],
+                'aktiva_lainnya_sesudah' => $neracaEval['sesudah']['lainnya'],
+                'pasiva_hutang_bank_sesudah' => $neracaEval['sesudah']['pinjaman_bank_lain'],
+                'pasiva_hutang_lain_sesudah' => $neracaEval['sesudah']['pajak_pbb'],
+                'pasiva_pinjaman_bawon_sesudah' => $neracaEval['sesudah']['pinjaman_bawon'],
+                'pasiva_modal_sesudah' => $neracaEval['sesudah']['modal'],
+                'total_aktiva_sesudah' => $neracaEval['sesudah']['total_aktiva'],
+                'total_pasiva_sesudah' => $neracaEval['sesudah']['total_pasiva'],
+                'pencairan_kredit' => $neracaEval['sesudah']['pencairan_kredit'],
+                'penggunaan_dana_kredit' => $neracaEval['sesudah']['penggunaan_dana_kredit'],
+                'harga_aset_dibeli' => $neracaEval['sesudah']['harga_aset_dibeli'],
+                'bukti_transaksi_ada' => $neracaEval['sesudah']['bukti_transaksi_ada'] ? 1 : 0,
+                'keterangan_penggunaan_kredit' => $tujuanKredit,
+                'perubahan_modal_sesudah' => 0,
+                'selisih_sesudah' => $neracaEval['sesudah']['selisih'],
+                'status_neraca_sesudah' => $neracaEval['sesudah']['status'],
+                'catatan_neraca_sesudah' => implode(' ', (array) ($neracaEval['sesudah']['catatan'] ?? [])),
             ];
             if (!empty($colsNeraca)) {
                 $neracaData = array_filter($neracaData, fn($k) => isset($colsNeraca[$k]), ARRAY_FILTER_USE_KEY);
@@ -1818,36 +2018,49 @@ class AnalisisKreditImporter
             $nPh = implode(', ', array_fill(0, count($neracaData), '?'));
             $pdo->prepare("INSERT INTO analisa_neraca ({$nCols}) VALUES ({$nPh})")->execute(array_values($neracaData));
 
-            // 3. INSERT KE analisa_5c (sinkron dengan form_umum.php & save_section.php)
+            // 3. INSERT KE analisa_5c (termasuk skor terbobot Bank Wonosobo)
+            $cols5c = $this->getTableColumns($pdo, 'analisa_5c');
             $scChar = min(5, max(1, (int) ($c6['score_character'] ?? 4) ?: 4));
             $scCap = min(5, max(1, (int) ($c6['score_capacity'] ?? 4) ?: 4));
             $scCapital = min(5, max(1, (int) ($c6['score_capital'] ?? 4) ?: 4));
             $scCond = min(5, max(1, (int) ($c6['score_condition'] ?? 4) ?: 4));
             $scColl = min(5, max(1, (int) ($c6['score_collateral'] ?? 4) ?: 4));
             $scConst = min(5, max(1, (int) ($c6['score_constraint'] ?? 5) ?: 5));
-            $totalScore = round(($scChar + $scCap + $scCapital + $scCond + $scColl + $scConst) / 6, 2);
+            $weightedScore = (float) ($c6['weighted_score'] ?? round(($scChar * 0.2) + ($scCap * 0.3) + ($scCapital * 0.2) + ($scCond * 0.1) + ($scColl * 0.2), 2));
+            $totalScore = $weightedScore > 0 ? $weightedScore : round(($scChar + $scCap + $scCapital + $scCond + $scColl + $scConst) / 6, 2);
 
             $rekomendasi6c = $this->mapRekomendasiForm((string) ($c6['rekomendasi_6c'] ?? $catatan['rekomendasi_analis'] ?? 'LAYAK'));
+            $keputusanScore = (string) ($c6['keputusan_score'] ?? $rekomendasi6c);
 
-            $stmt5C = $pdo->prepare("INSERT INTO analisa_5c (
-                id_pengajuan, character_score, capacity_score, capital_score, condition_score,
-                collateral_score, constraint_score, total_score, catatan_5c, rekomendasi,
-                catatan_character, catatan_capacity, catatan_capital, catatan_collateral,
-                catatan_condition, catatan_constraint_risk
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-
-            $stmt5C->execute([
-                $idPengajuan, $scChar, $scCap, $scCapital, $scCond,
-                $scColl, $scConst, $totalScore,
-                trim((string) ($c6['kesimpulan_6c'] ?? $catatan['keterangan_tambahan'] ?? 'Memenuhi syarat kelayakan kredit.')),
-                $rekomendasi6c,
-                trim((string) ($c6['catatan_character'] ?? $catatan['kondisi_karakter'] ?? '')),
-                trim((string) ($c6['catatan_capacity'] ?? '')),
-                trim((string) ($c6['catatan_capital'] ?? '')),
-                trim((string) ($c6['catatan_collateral'] ?? $catatan['kondisi_agunan'] ?? '')),
-                trim((string) ($c6['catatan_condition'] ?? $catatan['kondisi_usaha'] ?? '')),
-                trim((string) ($c6['catatan_constraint'] ?? $catatan['catatan_risiko'] ?? ''))
-            ]);
+            $data5c = [
+                'id_pengajuan' => $idPengajuan,
+                'character_score' => $scChar,
+                'capacity_score' => $scCap,
+                'capital_score' => $scCapital,
+                'condition_score' => $scCond,
+                'collateral_score' => $scColl,
+                'constraint_score' => $scConst,
+                'total_score' => $totalScore,
+                'weighted_score' => $weightedScore,
+                'keputusan_score' => $keputusanScore,
+                'capacity_ratio' => (float) ($c6['capacity_ratio'] ?? 0),
+                'capital_ratio' => (float) ($c6['capital_ratio'] ?? 0),
+                'collateral_ratio' => (float) ($c6['collateral_ratio'] ?? 0),
+                'catatan_5c' => trim((string) ($c6['kesimpulan_6c'] ?? $catatan['keterangan_tambahan'] ?? 'Memenuhi syarat kelayakan kredit.')),
+                'rekomendasi' => $rekomendasi6c,
+                'catatan_character' => trim((string) ($c6['catatan_character'] ?? $catatan['kondisi_karakter'] ?? '')),
+                'catatan_capacity' => trim((string) ($c6['catatan_capacity'] ?? '')),
+                'catatan_capital' => trim((string) ($c6['catatan_capital'] ?? '')),
+                'catatan_collateral' => trim((string) ($c6['catatan_collateral'] ?? $catatan['kondisi_agunan'] ?? '')),
+                'catatan_condition' => trim((string) ($c6['catatan_condition'] ?? $catatan['kondisi_usaha'] ?? '')),
+                'catatan_constraint_risk' => trim((string) ($c6['catatan_constraint'] ?? $catatan['catatan_risiko'] ?? '')),
+            ];
+            if (!empty($cols5c)) {
+                $data5c = array_filter($data5c, fn($k) => isset($cols5c[$k]), ARRAY_FILTER_USE_KEY);
+            }
+            $c5Cols = implode(', ', array_map(fn($c) => "`$c`", array_keys($data5c)));
+            $c5Ph = implode(', ', array_fill(0, count($data5c), '?'));
+            $pdo->prepare("INSERT INTO analisa_5c ({$c5Cols}) VALUES ({$c5Ph})")->execute(array_values($data5c));
 
             // 4. INSERT DATA AGUNAN
             foreach ($agunanList as $ag) {
@@ -1859,8 +2072,12 @@ class AnalisisKreditImporter
                     $nilaiTaksasi = round($nilaiPasar * ($persenTaksasi / 100), 2);
                 }
                 $nilaiLikuidasi = SimpleXlsxReader::parseCurrencyValue($ag['nilai_likuidasi'] ?? 0);
-                if ($nilaiLikuidasi <= 0 && $nilaiTaksasi > 0) {
-                    $nilaiLikuidasi = round($nilaiTaksasi * 0.7, 2);
+                if ($nilaiLikuidasi <= 0) {
+                    if ($tipeAg === 'tanah_bangunan' && $nilaiPasar > 0) {
+                        $nilaiLikuidasi = round($nilaiPasar * 0.55, 2);
+                    } elseif ($nilaiTaksasi > 0) {
+                        $nilaiLikuidasi = round($nilaiTaksasi * 0.70, 2);
+                    }
                 }
 
                 if ($tipeAg === 'kendaraan') {

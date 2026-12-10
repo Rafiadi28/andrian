@@ -538,6 +538,17 @@ $recentImports = $stmtHist->fetchAll(PDO::FETCH_ASSOC);
                         <h4 style="margin-top: 0; color: #1e293b; margin-bottom: 1rem;">Data Calon Debitur & Pengajuan Pinjaman</h4>
                         <div class="preview-grid">
                             <div class="preview-field">
+                                <label>Nasabah ID (Workbook)</label>
+                                <div class="value"><?= htmlspecialchars($preview_data['nasabah']['id_nasabah'] ?? '-') ?: '-' ?></div>
+                            </div>
+                            <div class="preview-field">
+                                <label>Nomor CIF</label>
+                                <div class="value">
+                                    <?php $cifPrev = trim((string) ($preview_data['nasabah']['cif'] ?? '')); ?>
+                                    <?= $cifPrev !== '' ? htmlspecialchars($cifPrev) : '<span style="color:#b45309;">- (Belum tersedia, lengkapi data CIF)</span>' ?>
+                                </div>
+                            </div>
+                            <div class="preview-field">
                                 <label>Nama Lengkap Debitur</label>
                                 <div class="value"><?= htmlspecialchars($preview_data['nasabah']['nama_debitur'] ?? '-') ?></div>
                             </div>
@@ -546,8 +557,20 @@ $recentImports = $stmtHist->fetchAll(PDO::FETCH_ASSOC);
                                 <div class="value"><?= htmlspecialchars($preview_data['nasabah']['nik'] ?? '-') ?></div>
                             </div>
                             <div class="preview-field">
-                                <label>Tempat, Tanggal Lahir</label>
-                                <div class="value"><?= htmlspecialchars($preview_data['nasabah']['tempat_lahir'] ?? '-') ?>, <?= htmlspecialchars($preview_data['nasabah']['tanggal_lahir'] ?? '-') ?></div>
+                                <label>Tempat, Tanggal Lahir & Usia (saat Analisa)</label>
+                                <div class="value">
+                                    <?= htmlspecialchars($preview_data['nasabah']['tempat_lahir'] ?? '-') ?>, <?= htmlspecialchars($preview_data['nasabah']['tanggal_lahir'] ?? '-') ?>
+                                    <?php if (!empty($preview_data['nasabah']['usia_label'])): ?>
+                                        <span style="display:block;font-size:0.8rem;color:#475569;">Usia: <?= htmlspecialchars($preview_data['nasabah']['usia_label']) ?> (Analisa: <?= htmlspecialchars($preview_data['nasabah']['tanggal_analisa'] ?? '-') ?>)</span>
+                                    <?php endif; ?>
+                                </div>
+                            </div>
+                            <div class="preview-field">
+                                <label>Profil Risiko & Analis</label>
+                                <div class="value">
+                                    <?= htmlspecialchars($preview_data['nasabah']['profil_risiko'] ?? '-') ?: '-' ?> &bull;
+                                    Analis: <?= htmlspecialchars($preview_data['nasabah']['nama_analis'] ?? '-') ?: '-' ?>
+                                </div>
                             </div>
                             <div class="preview-field">
                                 <label>Nama Ibu Kandung</label>
@@ -560,6 +583,10 @@ $recentImports = $stmtHist->fetchAll(PDO::FETCH_ASSOC);
                             <div class="preview-field">
                                 <label>Nomor Handphone / WA</label>
                                 <div class="value"><?= htmlspecialchars($preview_data['nasabah']['no_hp'] ?? '-') ?></div>
+                            </div>
+                            <div class="preview-field">
+                                <label>Jenis Pinjaman & Penggunaan</label>
+                                <div class="value"><?= htmlspecialchars($preview_data['pinjaman']['jenis_pinjaman'] ?? '-') ?> / <?= htmlspecialchars($preview_data['pinjaman']['jenis_penggunaan'] ?? '-') ?: '-' ?></div>
                             </div>
                             <div class="preview-field" style="grid-column: 1 / -1;">
                                 <label>Alamat Lengkap KTP</label>
@@ -576,8 +603,8 @@ $recentImports = $stmtHist->fetchAll(PDO::FETCH_ASSOC);
                                 <div class="value"><?= (int)($preview_data['pinjaman']['jangka_waktu_bulan'] ?? 12) ?> Bulan &bull; <?= htmlspecialchars($preview_data['pinjaman']['sistem_angsuran'] ?? 'ANUITAS') ?></div>
                             </div>
                             <div class="preview-field">
-                                <label>Suku Bunga</label>
-                                <div class="value"><?= htmlspecialchars($preview_data['pinjaman']['suku_bunga_tahunan'] ?? 15) ?>% per tahun</div>
+                                <label>Suku Bunga & Estimasi Angsuran</label>
+                                <div class="value"><?= htmlspecialchars($preview_data['pinjaman']['suku_bunga_tahunan'] ?? 15) ?>% / thn &bull; Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($preview_data['pinjaman']['angsuran_total_estimasi'] ?? 0), 0, ',', '.') ?>/bln</div>
                             </div>
                             <div class="preview-field" style="grid-column: 1 / -1;">
                                 <label>Tujuan Pinjaman</label>
@@ -591,28 +618,42 @@ $recentImports = $stmtHist->fetchAll(PDO::FETCH_ASSOC);
                         <h4 style="margin-top: 0; color: #1e293b; margin-bottom: 1rem;">Data Pekerjaan & Analisis Usaha</h4>
                         <div class="preview-grid">
                             <div class="preview-field">
-                                <label>Pekerjaan Debitur</label>
-                                <div class="value"><?= htmlspecialchars($preview_data['pekerjaan']['jenis_pekerjaan'] ?? '-') ?></div>
+                                <label>Pekerjaan (DATA AWAL!B4) & Jabatan (B23)</label>
+                                <div class="value"><?= htmlspecialchars($preview_data['pekerjaan']['jenis_pekerjaan'] ?? '-') ?> &bull; Jabatan: <?= htmlspecialchars($preview_data['pekerjaan']['jabatan'] ?? '-') ?: '-' ?></div>
+                            </div>
+                            <div class="preview-field">
+                                <label>Penghasilan Profil (MASTER NASABAH)</label>
+                                <div class="value">Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($preview_data['nasabah']['penghasilan_profil'] ?? $preview_data['pekerjaan']['penghasilan_per_bulan'] ?? 0), 0, ',', '.') ?></div>
                             </div>
                             <div class="preview-field">
                                 <label>Nama Usaha / Perusahaan</label>
                                 <div class="value"><?= htmlspecialchars($preview_data['usaha']['nama_usaha'] ?? $preview_data['pekerjaan']['nama_instansi_usaha'] ?? '-') ?></div>
                             </div>
                             <div class="preview-field">
-                                <label>Bidang Usaha</label>
-                                <div class="value"><?= htmlspecialchars($preview_data['usaha']['bidang_usaha'] ?? '-') ?></div>
+                                <label>Bidang & Lama Usaha</label>
+                                <div class="value"><?= htmlspecialchars($preview_data['usaha']['bidang_usaha'] ?? '-') ?> (<?= htmlspecialchars($preview_data['usaha']['lama_usaha'] ?? '-') ?>)</div>
                             </div>
                             <div class="preview-field">
-                                <label>Lama Usaha</label>
-                                <div class="value"><?= htmlspecialchars($preview_data['usaha']['lama_usaha'] ?? '-') ?></div>
-                            </div>
-                            <div class="preview-field">
-                                <label>Omzet Penjualan per Bulan</label>
+                                <label>Omzet Penjualan / Bulan</label>
                                 <div class="value">Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($preview_data['usaha']['omzet_per_bulan'] ?? 0), 0, ',', '.') ?></div>
                             </div>
                             <div class="preview-field">
-                                <label>Pendapatan Bersih Usaha</label>
+                                <label>HPP & Biaya Usaha (TK + Ops + Sewa + Lain)</label>
+                                <div class="value" style="font-size:0.85rem;">
+                                    HPP: Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($preview_data['usaha']['harga_pokok_penjualan'] ?? 0), 0, ',', '.') ?> &bull;
+                                    TK: Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($preview_data['usaha']['biaya_tenaga_kerja'] ?? 0), 0, ',', '.') ?> &bull;
+                                    Ops: Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($preview_data['usaha']['biaya_operasional_usaha'] ?? $preview_data['usaha']['biaya_operasional'] ?? 0), 0, ',', '.') ?> &bull;
+                                    Sewa: Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($preview_data['usaha']['biaya_sewa'] ?? 0), 0, ',', '.') ?> &bull;
+                                    Lain: Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($preview_data['usaha']['biaya_lainnya'] ?? 0), 0, ',', '.') ?>
+                                </div>
+                            </div>
+                            <div class="preview-field">
+                                <label>Keuntungan Bersih Usaha</label>
                                 <div class="value" style="color: #16a34a;">Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($preview_data['usaha']['pendapatan_bersih_usaha'] ?? 0), 0, ',', '.') ?></div>
+                            </div>
+                            <div class="preview-field">
+                                <label>Pendapatan Bersih (Setelah Pengeluaran Rutin)</label>
+                                <div class="value" style="color: #0369a1;">Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($preview_data['keuangan']['pendapatan_bersih'] ?? 0), 0, ',', '.') ?></div>
                             </div>
                             <div class="preview-field">
                                 <label>Nama Suami / Istri</label>
@@ -627,36 +668,62 @@ $recentImports = $stmtHist->fetchAll(PDO::FETCH_ASSOC);
 
                     <!-- TAB 3: NERACA & KEUANGAN -->
                     <div class="preview-tab-pane" id="p-keuangan">
-                        <h4 style="margin-top: 0; color: #1e293b; margin-bottom: 1rem;">Data Neraca Keuangan & Repayment Capacity</h4>
+                        <h4 style="margin-top: 0; color: #1e293b; margin-bottom: 1rem;">Data Neraca Keuangan (Sebelum & Sesudah Kredit) & Repayment Capacity</h4>
+                        <?php
+                        $keuP = $preview_data['keuangan'] ?? [];
+                        $statSblm = $keuP['status_neraca_sebelum'] ?? 'SEIMBANG';
+                        $statSsdh = $keuP['status_neraca_sesudah'] ?? 'DATA BELUM LENGKAP';
+                        ?>
                         <div class="preview-grid">
                             <div class="preview-field">
-                                <label>Aktiva: Kas & Tabungan</label>
-                                <div class="value">Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($preview_data['keuangan']['aktiva_kas'] ?? 0) + SimpleXlsxReader::parseCurrencyValue($preview_data['keuangan']['aktiva_tabungan'] ?? 0), 0, ',', '.') ?></div>
+                                <label>Aktiva Sebelum: Kas & Tabungan</label>
+                                <div class="value">Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($keuP['aktiva_kas'] ?? 0) + SimpleXlsxReader::parseCurrencyValue($keuP['aktiva_tabungan'] ?? 0), 0, ',', '.') ?></div>
                             </div>
                             <div class="preview-field">
-                                <label>Aktiva: Tanah & Bangunan</label>
-                                <div class="value">Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($preview_data['keuangan']['aktiva_tanah'] ?? 0), 0, ',', '.') ?></div>
+                                <label>Aktiva Sebelum: Tanah & Bangunan</label>
+                                <div class="value">Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($keuP['aktiva_tanah'] ?? 0), 0, ',', '.') ?></div>
                             </div>
                             <div class="preview-field">
-                                <label>Aktiva: Kendaraan & Stok</label>
-                                <div class="value">Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($preview_data['keuangan']['aktiva_kendaraan'] ?? 0) + SimpleXlsxReader::parseCurrencyValue($preview_data['keuangan']['aktiva_stok'] ?? 0), 0, ',', '.') ?></div>
+                                <label>Aktiva Sebelum: Kendaraan & Stok</label>
+                                <div class="value">Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($keuP['aktiva_kendaraan'] ?? 0) + SimpleXlsxReader::parseCurrencyValue($keuP['aktiva_stok'] ?? 0), 0, ',', '.') ?></div>
                             </div>
                             <div class="preview-field">
-                                <label>Total Aset / Aktiva</label>
-                                <div class="value" style="color: #1b365d;">Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($preview_data['keuangan']['total_aktiva'] ?? 0), 0, ',', '.') ?></div>
+                                <label>Neraca Sebelum Kredit (Aktiva / Pasiva / Modal)</label>
+                                <div class="value" style="color: #1b365d; font-size:0.9rem;">
+                                    Aktiva: Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($keuP['total_aktiva'] ?? 0), 0, ',', '.') ?><br>
+                                    Pasiva: Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($keuP['total_pasiva'] ?? 0), 0, ',', '.') ?> (Modal: Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($keuP['pasiva_modal'] ?? 0), 0, ',', '.') ?>)<br>
+                                    <span style="color: <?= $statSblm === 'SEIMBANG' ? '#15803d' : '#b45309' ?>;">Status: <?= htmlspecialchars($statSblm) ?> (Selisih: Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($keuP['selisih_sebelum'] ?? 0), 0, ',', '.') ?>)</span>
+                                </div>
+                            </div>
+                            <div class="preview-field" style="grid-column: 1 / -1; background: <?= $statSsdh === 'SEIMBANG' ? '#f0fdf4' : '#fffbeb' ?>; border-color: <?= $statSsdh === 'SEIMBANG' ? '#86efac' : '#fcd34d' ?>;">
+                                <label>Proyeksi Neraca Sesudah Kredit (Tanpa Modal Penyeimbang Otomatis)</label>
+                                <div class="value" style="font-size:0.9rem;">
+                                    Total Aktiva Sesudah: Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($keuP['total_aktiva_sesudah'] ?? 0), 0, ',', '.') ?> &bull;
+                                    Total Pasiva Sesudah: Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($keuP['total_pasiva_sesudah'] ?? 0), 0, ',', '.') ?> &bull;
+                                    Selisih: <strong>Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($keuP['selisih_sesudah'] ?? 0), 0, ',', '.') ?></strong> &bull;
+                                    Status: <strong style="color: <?= $statSsdh === 'SEIMBANG' ? '#15803d' : '#b45309' ?>;"><?= htmlspecialchars($statSsdh) ?></strong>
+                                    <?php if (!empty($keuP['catatan_neraca_sesudah'])): ?>
+                                        <div style="font-size:0.8rem;color:#92400e;margin-top:4px;font-weight:400;"><?= htmlspecialchars($keuP['catatan_neraca_sesudah']) ?></div>
+                                    <?php endif; ?>
+                                </div>
                             </div>
                             <div class="preview-field">
-                                <label>Pengeluaran Rumah Tangga</label>
-                                <div class="value">Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($preview_data['keuangan']['pengeluaran_rumah_tangga'] ?? 0), 0, ',', '.') ?></div>
+                                <label>Rincian Pengeluaran Rutin / Bln</label>
+                                <div class="value" style="font-size:0.85rem;">
+                                    RT: Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($keuP['pengeluaran_rumah_tangga'] ?? 0), 0, ',', '.') ?> &bull;
+                                    Listrik/Air: Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($keuP['pengeluaran_listrik_air'] ?? 0), 0, ',', '.') ?> &bull;
+                                    Sosial: Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($keuP['pengeluaran_sosial_lain'] ?? 0), 0, ',', '.') ?> &bull;
+                                    Angs. Lain: Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($keuP['pengeluaran_angsuran_bank'] ?? 0) + SimpleXlsxReader::parseCurrencyValue($keuP['pengeluaran_angsuran_bawon'] ?? 0), 0, ',', '.') ?>
+                                </div>
                             </div>
                             <div class="preview-field">
                                 <label>Total Pengeluaran Rutin</label>
-                                <div class="value">Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($preview_data['keuangan']['total_pengeluaran'] ?? 0), 0, ',', '.') ?></div>
+                                <div class="value">Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($keuP['total_pengeluaran'] ?? 0), 0, ',', '.') ?></div>
                             </div>
                             <div class="preview-field" style="grid-column: 1 / -1; background: #f0fdf4; border-color: #86efac;">
-                                <label style="color: #166534;">Repayment Capacity (Kemampuan Mengangsur per Bulan)</label>
+                                <label style="color: #166534;">Repayment Capacity (75% &times; Pendapatan Bersih)</label>
                                 <div class="value" style="color: #15803d; font-size: 1.25rem;">
-                                    Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($preview_data['keuangan']['repayment_capacity'] ?? 0), 0, ',', '.') ?>
+                                    Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($keuP['repayment_capacity'] ?? 0), 0, ',', '.') ?>
                                 </div>
                             </div>
                         </div>
