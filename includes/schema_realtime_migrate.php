@@ -1235,3 +1235,141 @@ function bankKreditEnsureAuditRepaymentAnalisaSchema(PDO $pdo)
         error_log('bankKreditEnsureAuditRepaymentAnalisaSchema: ' . $e->getMessage());
     }
 }
+
+/**
+ * Menjalankan migrasi dokumen pengajuan sebagai bagian skema utama.
+ */
+function bankKreditEnsurePengajuanDocumentSchema(PDO $pdo)
+{
+    try {
+        $tableExists = $pdo->query("SHOW TABLES LIKE 'dokumen_pengajuan'")->rowCount() > 0;
+        if (!$tableExists) {
+            $pdo->exec("
+                CREATE TABLE dokumen_pengajuan (
+                    id_dokumen INT AUTO_INCREMENT PRIMARY KEY,
+                    id_pengajuan INT NOT NULL,
+                    jenis_dokumen VARCHAR(50) NOT NULL COMMENT 'KTP, NPWP, KK, dll',
+                    nama_file VARCHAR(255) NOT NULL COMMENT 'Nama file dokumen',
+                    ukuran INT DEFAULT 0 COMMENT 'Ukuran file dalam bytes',
+                    tipe_file VARCHAR(50) DEFAULT NULL COMMENT 'jpg|jpeg|png|pdf',
+                    keterangan VARCHAR(255) DEFAULT NULL COMMENT 'Deskripsi dokumen (opsional)',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    KEY idx_dp_id_pengajuan (id_pengajuan),
+                    FOREIGN KEY (id_pengajuan) REFERENCES pengajuan_kredit(id_pengajuan) ON DELETE CASCADE
+                )
+            ");
+        }
+
+        // Tabel kategori dokumen dinamis (dapat ditambah tanpa mengubah struktur aplikasi)
+        $catExists = $pdo->query("SHOW TABLES LIKE 'pengajuan_kategori_dokumen'")->rowCount() > 0;
+        if (!$catExists) {
+            $pdo->exec("
+                CREATE TABLE pengajuan_kategori_dokumen (
+                    id_kategori INT AUTO_INCREMENT PRIMARY KEY,
+                    folder_type VARCHAR(50) NOT NULL,
+                    category_name VARCHAR(100) NOT NULL,
+                    is_system TINYINT(1) NOT NULL DEFAULT 1,
+                    is_active TINYINT(1) NOT NULL DEFAULT 1,
+                    sort_order INT NOT NULL DEFAULT 0,
+                    created_by INT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE KEY uq_pkd_folder_cat (folder_type, category_name)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ");
+
+            $defaultCategories = [
+                ['MASTER', 'MASTER Excel', 1],
+                ['IDENTITAS_NASABAH', 'KTP', 1],
+                ['IDENTITAS_NASABAH', 'KK', 2],
+                ['IDENTITAS_NASABAH', 'NPWP', 3],
+                ['IDENTITAS_NASABAH', 'Identitas lainnya', 4],
+                ['AGUNAN', 'BPKB', 1],
+                ['AGUNAN', 'STNK', 2],
+                ['AGUNAN', 'Foto kendaraan depan', 3],
+                ['AGUNAN', 'Foto kendaraan belakang', 4],
+                ['AGUNAN', 'Foto kendaraan samping', 5],
+                ['AGUNAN', 'Foto nomor rangka dan mesin', 6],
+                ['AGUNAN', 'Dokumen kepemilikan', 7],
+                ['SURVEY', 'Foto rumah', 1],
+                ['SURVEY', 'Foto usaha', 2],
+                ['SURVEY', 'Foto lokasi', 3],
+                ['SURVEY', 'Foto lingkungan', 4],
+                ['DOKUMEN_PENDUKUNG', 'PDF', 1],
+                ['DOKUMEN_PENDUKUNG', 'Word', 2],
+                ['DOKUMEN_PENDUKUNG', 'Excel tambahan', 3],
+                ['DOKUMEN_PENDUKUNG', 'Dokumen lainnya', 4],
+                ['HASIL_PENGESAHAN', 'Dokumen Pengesahan', 1],
+            ];
+            $insCat = $pdo->prepare("INSERT IGNORE INTO pengajuan_kategori_dokumen (folder_type, category_name, is_system, sort_order) VALUES (?, ?, 1, ?)");
+            foreach ($defaultCategories as $dc) {
+                $insCat->execute($dc);
+            }
+        }
+
+        // Tabel utama dokumen & foto pengajuan (terpisah dari MASTER Excel, mendukung versioning, checksum, OCR, revisi)
+        $docV2Exists = $pdo->query("SHOW TABLES LIKE 'pengajuan_dokumen'")->rowCount() > 0;
+        if (!$docV2Exists) {
+            $pdo->exec("
+                CREATE TABLE pengajuan_dokumen (
+                    id_dokumen INT AUTO_INCREMENT PRIMARY KEY,
+                    id_pengajuan INT NOT NULL,
+                    document_group_id VARCHAR(64) NOT NULL,
+                    version_number INT NOT NULL DEFAULT 1,
+                    is_latest TINYINT(1) NOT NULL DEFAULT 1,
+                    folder_type VARCHAR(50) NOT NULL,
+                    category_name VARCHAR(100) NOT NULL,
+                    original_filename VARCHAR(255) NOT NULL,
+                    relative_path VARCHAR(500) NULL,
+                    stored_filename VARCHAR(255) NOT NULL,
+                    storage_rel_path VARCHAR(500) NOT NULL,
+                    mime_type VARCHAR(120) NOT NULL,
+                    file_ext VARCHAR(20) NOT NULL,
+                    file_size BIGINT NOT NULL DEFAULT 0,
+                    checksum_sha256 CHAR(64) NOT NULL,
+                    keterangan VARCHAR(500) NULL,
+                    linked_section VARCHAR(50) NULL,
+                    ocr_text MEDIUMTEXT NULL,
+                    ocr_updated_at DATETIME NULL,
+                    revision_status ENUM('NONE','NEED_REVISION','FIXED') NOT NULL DEFAULT 'NONE',
+                    revision_note VARCHAR(500) NULL,
+                    revision_requested_by INT NULL,
+                    revision_requested_at DATETIME NULL,
+                    uploaded_by INT NOT NULL,
+                    is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+                    deleted_by INT NULL,
+                    deleted_at DATETIME NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    INDEX idx_pd_pengajuan (id_pengajuan, folder_type, is_latest, is_deleted),
+                    INDEX idx_pd_group (document_group_id, version_number),
+                    FOREIGN KEY (id_pengajuan) REFERENCES pengajuan_kredit(id_pengajuan) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ");
+        }
+
+        // Audit trail khusus dokumen & foto pengajuan
+        $docAuditExists = $pdo->query("SHOW TABLES LIKE 'pengajuan_dokumen_audit'")->rowCount() > 0;
+        if (!$docAuditExists) {
+            $pdo->exec("
+                CREATE TABLE pengajuan_dokumen_audit (
+                    id_audit INT AUTO_INCREMENT PRIMARY KEY,
+                    id_pengajuan INT NOT NULL,
+                    id_dokumen INT NULL,
+                    document_group_id VARCHAR(64) NULL,
+                    action_type VARCHAR(50) NOT NULL,
+                    detail TEXT NULL,
+                    actor_id INT NOT NULL,
+                    actor_role VARCHAR(50) NULL,
+                    ip_address VARCHAR(45) NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    INDEX idx_pda_pengajuan (id_pengajuan, created_at)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ");
+        }
+    } catch (Throwable $e) {
+        error_log('bankKreditEnsurePengajuanDocumentSchema: ' . $e->getMessage());
+    }
+}
+
+// Menjalankan migrasi dokumen pengajuan sebagai bagian skema utama.
+bankKreditEnsurePengajuanDocumentSchema($pdo);

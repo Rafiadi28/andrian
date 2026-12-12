@@ -1279,6 +1279,8 @@ $timeline = $stmt->fetchAll();
             </div>
         </div>
 
+        <?php include __DIR__ . '/includes/dokumen_pengajuan_panel.php'; ?>
+
         <!-- ASSESSMENT KEPATUHAN SECTION -->
         <h3 style="margin-top: 2rem;">Hasil Assessment Kepatuhan</h3>
         <div class="card">

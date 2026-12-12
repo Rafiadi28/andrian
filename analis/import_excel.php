@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../helpers/AnalisisKreditImporter.php';
+require_once __DIR__ . '/../helpers/PengajuanDocumentService.php';
 requireSameRole('analis');
 
 try {
@@ -47,9 +48,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
                 // Simpan ke database
                 $newId = $importer->saveToDatabase($pdo, $parsedData, (int) $_SESSION['user_id']);
 
+                // Arsipkan MASTER Excel ke folder non-public storage/pengajuan/{id}/MASTER/
+                if (!empty($_SESSION['import_preview_file']['path']) && is_file($_SESSION['import_preview_file']['path'])) {
+                    $staged = $_SESSION['import_preview_file'];
+                    PengajuanDocumentService::storeFile(
+                        $pdo,
+                        (int) $newId,
+                        $staged['path'],
+                        (string) $staged['name'],
+                        (int) ($staged['size'] ?: filesize($staged['path'])),
+                        'MASTER',
+                        'MASTER Excel',
+                        (int) $_SESSION['user_id'],
+                        (string) ($_SESSION['role'] ?? 'analis'),
+                        [
+                            'is_uploaded_tmp' => false,
+                            'keterangan' => 'MASTER Excel dari Import Analisis Kredit',
+                        ]
+                    );
+                    @unlink($staged['path']);
+                }
+
                 // Bersihkan sesi preview
                 unset($_SESSION['import_preview_data']);
                 unset($_SESSION['import_preview_token']);
+                unset($_SESSION['import_preview_file']);
 
                 // Redirect dengan sukses
                 $_SESSION['flash_import_success'] = [
@@ -149,15 +172,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
                     $validation_result = $valResult;
 
                     // Simpan ke sesi jika valid atau hanya warning
+                    $keepTempForConfirm = false;
                     if ($valResult['is_valid']) {
                         $token = bin2hex(random_bytes(16));
                         $_SESSION['import_preview_data'] = $parsed;
                         $_SESSION['import_preview_token'] = $token;
+                        if ($tempFilePath !== null && is_file($tempFilePath)) {
+                            $_SESSION['import_preview_file'] = [
+                                'path' => $tempFilePath,
+                                'name' => (string) $file['name'],
+                                'size' => (int) $file['size'],
+                            ];
+                            $keepTempForConfirm = true;
+                        }
                     }
                 } catch (Exception $e) {
                     $flash_error = 'Kesalahan membaca file Excel: ' . $e->getMessage();
                 } finally {
-                    if ($tempFilePath !== null && is_file($tempFilePath)) {
+                    if (!$keepTempForConfirm && $tempFilePath !== null && is_file($tempFilePath)) {
                         @unlink($tempFilePath);
                     }
                 }
