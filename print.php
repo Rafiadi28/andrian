@@ -1768,34 +1768,6 @@ foreach ($signature_roles as $sig) {
 
     <div class="doc-title">Lembar Keputusan Kredit</div>
 
-    <!-- V. Timeline Proses Persetujuan -->
-    <div class="section-box">
-        <div class="section-head">V. Timeline Proses Persetujuan</div>
-        <div class="approval-grid">
-            <?php foreach ($timeline_data as $td): ?>
-                <?php
-                $cardClass = 'is-pending';
-                if ($td['approved']) {
-                    $cardClass = ($td['role'] === 'kepatuhan') ? 'is-kepatuhan-approved' : 'is-approved';
-                }
-                ?>
-                <div class="approval-card <?= $cardClass ?>">
-                    <div class="approval-role"><?= htmlspecialchars($td['title']) ?></div>
-                    <div class="approval-name"><?= htmlspecialchars($td['nama']) ?></div>
-                    <?php if ($td['approved']): ?>
-                        <div class="approval-status ok">✓ Disetujui</div>
-                        <?php if ($td['tanggal']): ?>
-                            <div class="approval-date">📅 <?= $td['tanggal'] ?></div>
-                        <?php endif; ?>
-                    <?php else: ?>
-                        <div class="approval-status pending">Menunggu Persetujuan</div>
-                        <div class="approval-date">📋 Belum diproses</div>
-                    <?php endif; ?>
-                </div>
-            <?php endforeach; ?>
-        </div>
-    </div>
-
     <!-- Signature Block -->
     <div class="signature-block" style="grid-template-columns: repeat(<?= count($ttd_data) ?: 1 ?>, 1fr);">
         <?php foreach ($ttd_data as $ttd): ?>
