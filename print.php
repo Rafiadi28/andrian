@@ -1350,12 +1350,14 @@ foreach ($signature_roles as $sig) {
                 <div class="mini-label">Tenor & Bunga</div>
                 <div class="mini-value color-blue"><?= htmlspecialchars((string)($data['jangka_waktu'] ?? '-')) ?> Bln / <?= htmlspecialchars((string)($data['suku_bunga'] ?? '0')) ?>% p.a.</div>
             </div>
+            <?php if (false): // Disembunyikan dari cetak: Status Neraca Sesudah ?>
             <div class="mini-card">
                 <div class="mini-label">Status Neraca Sesudah</div>
                 <div class="mini-value" style="font-size:10px; color:<?= $neracaPrintEval['sesudah']['status'] === 'SEIMBANG' ? '#15803d' : '#b45309' ?>;">
                     <?= htmlspecialchars($neracaPrintEval['sesudah']['status']) ?>
                 </div>
             </div>
+            <?php endif; ?>
         </div>
     </div>
 
