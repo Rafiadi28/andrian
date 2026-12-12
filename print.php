@@ -1409,6 +1409,7 @@ foreach ($signature_roles as $sig) {
         </table>
     </div>
 
+    <?php if (false): // Disembunyikan dari cetak: 3–6 & 9 Analisa Kesehatan Keuangan / RPC ?>
     <!-- 3, 4, 5, 6, 9: Analisa Kesehatan Keuangan, Rincian Penghasilan, Usaha, Pengeluaran & RPC -->
     <div class="section-box">
         <div class="section-head gold">3–6 &amp; 9. Analisa Kesehatan Keuangan, Usaha, Pengeluaran &amp; Repayment Capacity</div>
@@ -1475,6 +1476,7 @@ foreach ($signature_roles as $sig) {
             <?php endif; ?>
         </table>
     </div>
+    <?php endif; ?>
 
     <!-- II. Informasi Kredit Header (continues on page 2) -->
     <div class="section-box" style="margin-bottom:0;">
@@ -1498,6 +1500,7 @@ foreach ($signature_roles as $sig) {
         <div><?= $pengajuan_label ?></div>
     </div>
 
+    <?php if (false): // Disembunyikan dari cetak: 7 & 8 Neraca Keuangan ?>
     <!-- 7 & 8. Neraca Sebelum & Sesudah Kredit + 10. Data Jaminan + Struktur Kredit -->
     <div class="section-box">
         <div class="section-head light">7 &amp; 8. Neraca Keuangan (Sebelum &amp; Sesudah Kredit)</div>
@@ -1576,6 +1579,7 @@ foreach ($signature_roles as $sig) {
             </tbody>
         </table>
     </div>
+    <?php endif; ?>
 
     <!-- 10. Data Jaminan & Rincian Pengajuan Kredit -->
     <div class="section-box">
@@ -1610,6 +1614,7 @@ foreach ($signature_roles as $sig) {
         </table>
     </div>
 
+    <?php if (false): // Disembunyikan dari cetak: 11 & 12 Analisis 5C/6C & Scoring ?>
     <!-- 11 & 12. Analisis 5C & Scoring Kredit -->
     <div class="section-box">
         <div class="section-head light">11 &amp; 12. Analisis 5C / 6C &amp; Scoring Kredit (Bank Wonosobo)</div>
@@ -1666,6 +1671,7 @@ foreach ($signature_roles as $sig) {
             </tfoot>
         </table>
     </div>
+    <?php endif; ?>
 
     <!-- Kesimpulan Akhir & Rekomendasi -->
     <div class="section-box">
