@@ -174,7 +174,7 @@ $page_actions = $data
                 <div class="uf-upload-grid">
                     <div class="uf-dropzone">
                         <label for="ufMasterInput">1. File MASTER Excel (.xlsx / .xls) <span style="color:#dc2626;">*Wajib untuk identifikasi</span></label>
-                        <small>ID dibaca otomatis dari sheet <code>MASTER NASABAH</code> (Nasabah ID) / template resmi.</small>
+                        <small>ID dibaca otomatis dari sheet <code>DATA AWAL NASABAH</code> / <code>MASTER NASABAH</code>.</small>
                         <input type="file" id="ufMasterInput" accept=".xlsx,.xls" style="width:100%;">
                     </div>
                     <div class="uf-dropzone">

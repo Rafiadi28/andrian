@@ -383,7 +383,7 @@ class AnalisisKreditImporter
             'audit_warnings' => $auditWarnings,
             'nasabah' => [
                 'tanggal_analisa' => $tglAnalisa,
-                'id_nasabah' => $masterInfo['id_nasabah'] ?? '',
+                'id_nasabah' => !empty($awal['id_pengajuan_awal']) ? $awal['id_pengajuan_awal'] : ($masterInfo['id_nasabah'] ?? ''),
                 'cif' => $cif,
                 'nama_debitur' => $namaDebitur,
                 'jenis_kelamin' => $jk,
@@ -650,6 +650,8 @@ class AnalisisKreditImporter
 
             if (strpos($lbl, 'TANGGAL ANALISA') !== false) {
                 $out['tanggal_analisa'] = SimpleXlsxReader::parseDateValue($val) ?: '';
+            } elseif (preg_match('/^(ID\s*PENGAJUAN|NO\.?\s*PENGAJUAN|NOMOR\s*PENGAJUAN|NASABAH\s*ID|ID\s*NASABAH)$/i', $lbl)) {
+                $out['id_pengajuan_awal'] = $val;
             } elseif (strpos($lbl, 'NAMA DEBITUR') !== false) {
                 $inSpouse = false;
                 $out['nama_debitur'] = $val;

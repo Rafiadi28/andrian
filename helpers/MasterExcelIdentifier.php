@@ -71,17 +71,32 @@ class MasterExcelIdentifier
         $nasabah = $parsed['nasabah'] ?? [];
         $pinjaman = $parsed['pinjaman'] ?? [];
 
+        $nik = preg_replace('/[^\d]/', '', (string) ($nasabah['nik'] ?? ''));
         $rawId = trim((string) ($nasabah['id_nasabah'] ?? ''));
+        $idSource = 'MASTER NASABAH / DATA AWAL NASABAH';
         $idCheck = self::validateIdFormat($rawId);
+
+        // Fallback: jika Nasabah ID kosong, gunakan NO KTP (NIK) dari sheet DATA AWAL NASABAH
+        if (!$idCheck['ok'] && $nik !== '' && $nik !== '0') {
+            $nikCheck = self::validateIdFormat($nik);
+            if ($nikCheck['ok']) {
+                $idCheck = $nikCheck;
+                $idSource = 'NO KTP (DATA AWAL NASABAH)';
+            }
+        }
+
         if (!$idCheck['ok']) {
-            return ['ok' => false, 'message' => $idCheck['message']];
+            return [
+                'ok' => false,
+                'message' => 'ID Pengajuan / Nasabah ID maupun NO KTP pada sheet DATA AWAL NASABAH kosong atau tidak valid. Lengkapi data pada sheet DATA AWAL NASABAH terlebih dahulu.',
+            ];
         }
 
         $namaDebitur = trim((string) ($nasabah['nama_debitur'] ?? ''));
         if ($namaDebitur === '' || $namaDebitur === '0') {
             return [
                 'ok' => false,
-                'message' => 'Nama debitur pada file MASTER Excel kosong atau belum diisi (periksa sheet DATA AWAL NASABAH / MASTER NASABAH).',
+                'message' => 'Nama debitur pada sheet DATA AWAL NASABAH kosong atau belum diisi.',
             ];
         }
 
@@ -95,8 +110,9 @@ class MasterExcelIdentifier
         return [
             'ok' => true,
             'master_id' => $idCheck['id'],
+            'id_source' => $idSource,
             'nama_debitur' => strtoupper($namaDebitur),
-            'nik' => preg_replace('/[^\d]/', '', (string) ($nasabah['nik'] ?? '')),
+            'nik' => $nik,
             'plafond' => (float) $plafond,
             'jenis_kredit' => strtoupper($jenisKredit),
             'nama_analis' => $namaAnalis !== '' ? $namaAnalis : '-',
