@@ -1478,10 +1478,12 @@ foreach ($signature_roles as $sig) {
     </div>
     <?php endif; ?>
 
+    <?php if (false): // Disembunyikan dari cetak: II. Informasi Kredit & Struktur Pembiayaan ?>
     <!-- II. Informasi Kredit Header (continues on page 2) -->
     <div class="section-box" style="margin-bottom:0;">
         <div class="section-head light">II. Informasi Kredit & Struktur Pembiayaan</div>
     </div>
+    <?php endif; ?>
 
     <div class="footer-note">
         <div class="footer-row">
@@ -1581,10 +1583,10 @@ foreach ($signature_roles as $sig) {
     </div>
     <?php endif; ?>
 
-    <!-- 10. Data Jaminan & Rincian Pengajuan Kredit -->
+    <!-- 3. Data Jaminan & Rincian Pengajuan Kredit -->
     <div class="section-box">
         <div class="section-head light" style="font-size: 12px;">
-            <span>10. Data Jaminan &amp; Rincian Pengajuan Kredit</span>
+            <span>3. Data Jaminan &amp; Rincian Pengajuan Kredit</span>
         </div>
         <table class="rincian-table">
             <tr>
