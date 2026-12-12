@@ -1484,7 +1484,7 @@ foreach ($signature_roles as $sig) {
     <div class="footer-note">
         <div class="footer-row">
             <span>Dokumen ini dicetak secara otomatis oleh Sistem Informasi Pengajuan Kredit – Bank Wonosobo</span>
-            <span>Halaman 1 dari 4</span>
+            <span>Halaman 1 dari 3</span>
         </div>
     </div>
 </div>
@@ -1727,7 +1727,7 @@ foreach ($signature_roles as $sig) {
     <div class="footer-note">
         <div class="footer-row">
             <span>Dokumen ini dicetak secara otomatis oleh Sistem Informasi Pengajuan Kredit – Bank Wonosobo</span>
-            <span>Halaman 2 dari 4</span>
+            <span>Halaman 2 dari 3</span>
         </div>
     </div>
 </div>
@@ -1784,12 +1784,13 @@ foreach ($signature_roles as $sig) {
         <div>Dokumen ini dicetak secara otomatis oleh Sistem Informasi Pengajuan Kredit – Bank Wonosobo</div>
         <div class="footer-row">
             <span>Tanggal & Waktu Cetak: <?= $cetak_timestamp ?></span>
-            <span>Halaman 3 dari 4</span>
+            <span>Halaman 3 dari 3</span>
         </div>
         <div class="footer-warning">⚠ Dokumen Resmi - Harap Disimpan dengan Aman</div>
     </div>
 </div>
 
+<?php if (false): // Lembar lampiran foto/dokumen disembunyikan dari cetak ?>
 <!-- ============================================================ -->
 <!-- PAGE 4: LAMPIRAN FOTO & DOKUMEN PENDUKUNG                    -->
 <!-- ============================================================ -->
@@ -1878,6 +1879,7 @@ foreach ($signature_roles as $sig) {
         <div class="footer-warning">⚠ Dokumen Resmi - Harap Disimpan dengan Aman</div>
     </div>
 </div>
+<?php endif; ?>
 
 </body>
 </html>
