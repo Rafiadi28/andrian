@@ -87,15 +87,60 @@ class PengajuanDocumentService
     }
 
     /**
-     * Inisialisasi struktur folder non-public untuk satu pengajuan.
+     * Resolusi root penyimpanan non-public yang benar-benar writable di server.
+     * Prioritas:
+     * 1. <projectRoot>/storage (non-public utama)
+     * 2. <projectRoot>/assets/uploads/_dokumen_storage (dilindungi .htaccess Deny All)
+     * 3. <sys_get_temp_dir>/bankwonosobo_dokumen_storage
+     *
+     * @return array{abs:string,rel_prefix:string}
      */
-    public static function ensurePengajuanStorageStructure(int $idPengajuan): string
+    public static function resolveWritableStorageRoot(): array
     {
         $root = self::projectRoot();
-        $storageRoot = $root . '/storage';
-        if (!is_dir($storageRoot)) {
-            @mkdir($storageRoot, 0775, true);
+        $candidates = [
+            ['abs' => $root . '/storage', 'rel_prefix' => 'storage'],
+            ['abs' => $root . '/assets/uploads/_dokumen_storage', 'rel_prefix' => 'assets/uploads/_dokumen_storage'],
+            ['abs' => rtrim(str_replace('\\', '/', (string) sys_get_temp_dir()), '/') . '/bankwonosobo_dokumen_storage', 'rel_prefix' => 'abs:' . rtrim(str_replace('\\', '/', (string) sys_get_temp_dir()), '/') . '/bankwonosobo_dokumen_storage'],
+        ];
+
+        foreach ($candidates as $cand) {
+            $dir = $cand['abs'];
+            if (!is_dir($dir)) {
+                @mkdir($dir, 0775, true);
+            }
+            if (is_dir($dir)) {
+                $probe = $dir . '/.write_probe_' . bin2hex(random_bytes(3));
+                if (@file_put_contents($probe, '1') !== false) {
+                    @unlink($probe);
+                    return $cand;
+                }
+            }
         }
+
+        return $candidates[0];
+    }
+
+    /**
+     * Resolusi path absolut file dari storage_rel_path di DB.
+     */
+    public static function resolveStorageAbsPath(string $storageRelPath): string
+    {
+        if (strpos($storageRelPath, 'abs:') === 0) {
+            return substr($storageRelPath, 4);
+        }
+        return self::projectRoot() . '/' . ltrim($storageRelPath, '/');
+    }
+
+    /**
+     * Inisialisasi struktur folder non-public untuk satu pengajuan.
+     *
+     * @return array{base_abs:string,rel_prefix:string}
+     */
+    public static function ensurePengajuanStorageStructure(int $idPengajuan): array
+    {
+        $resolved = self::resolveWritableStorageRoot();
+        $storageRoot = $resolved['abs'];
 
         $htaccessPath = $storageRoot . '/.htaccess';
         if (!is_file($htaccessPath)) {
@@ -121,7 +166,7 @@ class PengajuanDocumentService
             }
         }
 
-        return $pengajuanBase;
+        return ['base_abs' => $pengajuanBase, 'rel_prefix' => $resolved['rel_prefix']];
     }
 
     /**
@@ -366,17 +411,17 @@ class PengajuanDocumentService
             return ['ok' => false, 'message' => $val['error']];
         }
 
-        $baseDir = self::ensurePengajuanStorageStructure($idPengajuan);
+        $storageInfo = self::ensurePengajuanStorageStructure($idPengajuan);
         $ext = $val['ext'];
         $mime = $val['mime'];
 
         $groupId = $options['document_group_id'] ?? bin2hex(random_bytes(16));
         $versionNumber = (int) ($options['version_number'] ?? 1);
         $storedFilename = sprintf('v%d_%s_%s.%s', $versionNumber, date('YmdHis'), bin2hex(random_bytes(8)), $ext);
-        $storageRelPath = 'storage/pengajuan/' . $idPengajuan . '/' . $folderType . '/' . $storedFilename;
-        $destDir = self::projectRoot() . '/storage/pengajuan/' . $idPengajuan . '/' . $folderType;
+        $storageRelPath = $storageInfo['rel_prefix'] . '/pengajuan/' . $idPengajuan . '/' . $folderType . '/' . $storedFilename;
+        $destDir = $storageInfo['base_abs'] . '/' . $folderType;
         if (!is_dir($destDir)) {
-            return ['ok' => false, 'message' => "Folder penyimpanan gagal dibuat ($folderType). Periksa izin tulis folder storage/."];
+            return ['ok' => false, 'message' => "Folder penyimpanan gagal dibuat ($folderType). Periksa izin tulis folder storage/ atau assets/uploads/."];
         }
         $destPath = $destDir . '/' . $storedFilename;
 

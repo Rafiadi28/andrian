@@ -63,7 +63,7 @@ if ($method === 'GET') {
             echo json_encode(['success' => false, 'message' => 'File MASTER Excel tidak ditemukan.']);
             exit;
         }
-        $absPath = PengajuanDocumentService::projectRoot() . '/' . ltrim((string) $doc['storage_rel_path'], '/');
+        $absPath = PengajuanDocumentService::resolveStorageAbsPath((string) $doc['storage_rel_path']);
         $res = PengajuanDocumentService::readMasterExcelPreview($absPath);
         echo json_encode([
             'success' => $res['ok'],

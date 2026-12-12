@@ -33,7 +33,7 @@ if (!$pengajuan || !canAccessPengajuanDetail($pengajuan)) {
     exit('403 Forbidden - Anda tidak memiliki izin mengakses dokumen ini.');
 }
 
-$absPath = PengajuanDocumentService::projectRoot() . '/' . ltrim((string) $doc['storage_rel_path'], '/');
+$absPath = PengajuanDocumentService::resolveStorageAbsPath((string) $doc['storage_rel_path']);
 if (!is_file($absPath)) {
     http_response_code(404);
     exit('File fisik tidak ditemukan di penyimpanan.');
