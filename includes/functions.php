@@ -902,7 +902,7 @@ function statusPengajuanForPipelinePosition($role_posisi)
  */
 function pengajuanStatusesActivePipeline()
 {
-    return ['proses', 'diajukan', 'kasubag', 'kepatuhan', 'kabag', 'kadiv', 'direksi'];
+    return ['proses', 'diajukan', 'diajukan_ulang', 'revisi_diajukan', 'kasubag', 'kepatuhan', 'kabag', 'kadiv', 'direksi'];
 }
 
 /** Untuk disisipkan aman ke SQL IN (...) â€” nilai berasal dari kode, bukan input pengguna. */
@@ -962,7 +962,7 @@ function checkComplianceAssessmentStatus($pdo, $id_pengajuan)
  * Actions: 'setuju' | 'revisi' | 'tolak' | 'kirim_ulang'
  * Returns array: ['success'=>bool, 'message'=>string]
  */
-function processApproval($pdo, $id_pengajuan, $role, $user_id, $keputusan, $catatan, $revisi_tabs = [])
+function processApproval($pdo, $id_pengajuan, $role, $user_id, $keputusan, $catatan, $revisi_tabs = [], $revisi_bagian = [])
 {
     $catatan = sanitizeApprovalCatatan($catatan);
     try {
@@ -982,6 +982,10 @@ function processApproval($pdo, $id_pengajuan, $role, $user_id, $keputusan, $cata
             $pdo->rollBack();
             return ['success' => false, 'message' => 'Pengajuan tidak berada pada antrian role Anda.'];
         }
+
+        $masterDoc = getLatestMasterDocument($pdo, (int) $id_pengajuan);
+        $masterDocId = $masterDoc ? (int) $masterDoc['id_dokumen'] : null;
+        $masterVer = $masterDoc ? (int) $masterDoc['version_number'] : null;
 
         // ============================================================
         // COMPLIANCE ASSESSMENT VALIDATION â€” DISABLED
@@ -1011,11 +1015,15 @@ function processApproval($pdo, $id_pengajuan, $role, $user_id, $keputusan, $cata
             require_once __DIR__ . '/approval_routing.php';
             $finalPos = $newPos === 'selesai' ? 'selesai' : (resolve_next_active_role($pdo, $newPos) ?? $newPos);
 
-            $u = $pdo->prepare("UPDATE pengajuan_kredit SET status_pengajuan = ?, posisi_saat_ini = ? WHERE id_pengajuan = ?");
-            $u->execute([$newStatus, $finalPos, $id_pengajuan]);
+            $u = $pdo->prepare("UPDATE pengajuan_kredit SET status_pengajuan = ?, posisi_saat_ini = ?, master_version_checked = COALESCE(?, master_version_checked) WHERE id_pengajuan = ?");
+            $u->execute([$newStatus, $finalPos, $masterVer, $id_pengajuan]);
 
-            $log = $pdo->prepare("INSERT INTO approval_kredit (id_pengajuan, id_user, level_approval, keputusan, catatan) VALUES (?, ?, ?, 'setuju', ?)");
-            $log->execute([$id_pengajuan, $user_id, $role, $catatan]);
+            $log = $pdo->prepare("INSERT INTO approval_kredit (id_pengajuan, id_user, level_approval, keputusan, catatan, master_doc_id, master_version) VALUES (?, ?, ?, 'setuju', ?, ?, ?)");
+            $log->execute([$id_pengajuan, $user_id, $role, $catatan, $masterDocId, $masterVer]);
+
+            $histStatus = ($finalPos === 'selesai') ? 'Disetujui' : 'Dalam Pemeriksaan';
+            $histAct = ($finalPos === 'selesai') ? 'Menyetujui pengajuan (Final)' : ('Menyetujui & meneruskan ke ' . getRoleDisplay($finalPos));
+            recordPengajuanStatusHistory($pdo, (int) $id_pengajuan, (int) $user_id, (string) $role, $histAct, $histStatus, $catatan);
 
             // log skipped roles if any
             foreach ($skippedRoles as $sr) {
@@ -1123,8 +1131,12 @@ function processApproval($pdo, $id_pengajuan, $role, $user_id, $keputusan, $cata
                 return ['success' => false, 'message' => 'Kolom status_pengajuan tidak mendukung nilai revisi'];
             }
 
-            $log = $pdo->prepare("INSERT INTO approval_kredit (id_pengajuan, id_user, level_approval, keputusan, catatan) VALUES (?, ?, ?, 'revisi', ?)");
-            $log->execute([$id_pengajuan, $user_id, $role, $catatan]);
+            $bagianStr = !empty($revisi_bagian) ? implode(', ', array_map('strip_tags', (array) $revisi_bagian)) : null;
+            $log = $pdo->prepare("INSERT INTO approval_kredit (id_pengajuan, id_user, level_approval, keputusan, catatan, master_doc_id, master_version, revisi_bagian) VALUES (?, ?, ?, 'revisi', ?, ?, ?, ?)");
+            $log->execute([$id_pengajuan, $user_id, $role, $catatan, $masterDocId, $masterVer, $bagianStr]);
+
+            $revAct = 'Meminta revisi' . ($bagianStr ? (' (' . $bagianStr . ')') : '');
+            recordPengajuanStatusHistory($pdo, (int) $id_pengajuan, (int) $user_id, (string) $role, $revAct, 'Perlu Revisi', $catatan);
 
             // Store revision note into pengajuan_kredit.catatan_revisi if exists
             try {
@@ -1202,8 +1214,9 @@ function processApproval($pdo, $id_pengajuan, $role, $user_id, $keputusan, $cata
             $upd = $pdo->prepare("UPDATE pengajuan_kredit SET status_pengajuan = 'ditolak', posisi_saat_ini = 'analis', last_reject_level = ? WHERE id_pengajuan = ?");
             $upd->execute([$role, $id_pengajuan]);
 
-            $log = $pdo->prepare("INSERT INTO approval_kredit (id_pengajuan, id_user, level_approval, keputusan, catatan) VALUES (?, ?, ?, 'tolak', ?)");
-            $log->execute([$id_pengajuan, $user_id, $role, $catatan]);
+            $log = $pdo->prepare("INSERT INTO approval_kredit (id_pengajuan, id_user, level_approval, keputusan, catatan, master_doc_id, master_version) VALUES (?, ?, ?, 'tolak', ?, ?, ?)");
+            $log->execute([$id_pengajuan, $user_id, $role, $catatan, $masterDocId, $masterVer]);
+            recordPengajuanStatusHistory($pdo, (int) $id_pengajuan, (int) $user_id, (string) $role, 'Menolak pengajuan', 'Ditolak', $catatan);
 
             // Store rejection note if column exists
             try {
@@ -1262,12 +1275,15 @@ function processApproval($pdo, $id_pengajuan, $role, $user_id, $keputusan, $cata
             require_once __DIR__ . '/approval_routing.php';
             $resolvedResume = resolve_next_active_role($pdo, $resumeTo) ?? $resumeTo;
 
-            $resumeStatus = enumAllows($pdo, 'pengajuan_kredit', 'status_pengajuan', 'diajukan') ? 'diajukan' : 'proses';
+            $resumeStatus = enumAllows($pdo, 'pengajuan_kredit', 'status_pengajuan', 'diajukan_ulang')
+                ? 'diajukan_ulang'
+                : (enumAllows($pdo, 'pengajuan_kredit', 'status_pengajuan', 'diajukan') ? 'diajukan' : 'proses');
             $upd = $pdo->prepare("UPDATE pengajuan_kredit SET status_pengajuan = ?, posisi_saat_ini = ?, last_revision_at = NULL, last_revision_by = NULL, last_reject_level = NULL WHERE id_pengajuan = ?");
             $upd->execute([$resumeStatus, $resolvedResume, $id_pengajuan]);
 
-            $log = $pdo->prepare("INSERT INTO approval_kredit (id_pengajuan, id_user, level_approval, keputusan, catatan) VALUES (?, ?, ?, 'kirim_ulang', ?)");
-            $log->execute([$id_pengajuan, $user_id, 'analis', $catatan]);
+            $log = $pdo->prepare("INSERT INTO approval_kredit (id_pengajuan, id_user, level_approval, keputusan, catatan, master_doc_id, master_version) VALUES (?, ?, ?, 'kirim_ulang', ?, ?, ?)");
+            $log->execute([$id_pengajuan, $user_id, 'analis', $catatan, $masterDocId, $masterVer]);
+            recordPengajuanStatusHistory($pdo, (int) $id_pengajuan, (int) $user_id, 'analis', 'Mengirim revisi ke ' . getRoleDisplay($resolvedResume), 'Diajukan Ulang', $catatan);
 
             // ===== CREATE NOTIFICATIONS FOR NEXT ROLE (KIRIM ULANG) =====
             $nextRoleUsers = get_active_users_for_role($pdo, $resolvedResume);
@@ -1650,6 +1666,306 @@ function notifyNextRole($id_pengajuan, $current_role, $action_type = 'approved',
 function getRoleLabel($key)
 {
     return getRoleDisplay($key);
+}
+
+/**
+ * Format nomor pengajuan standar (contoh: KRD-2026-0001).
+ */
+function formatNomorPengajuan(array $row): string
+{
+    if (!empty($row['nomor_pengajuan'])) {
+        return (string) $row['nomor_pengajuan'];
+    }
+    $id = (int) ($row['id_pengajuan'] ?? 0);
+    $ts = !empty($row['tanggal_pengajuan']) ? strtotime((string) $row['tanggal_pengajuan']) : time();
+    $year = date('Y', $ts ?: time());
+    return sprintf('KRD-%s-%04d', $year, $id);
+}
+
+/**
+ * Pastikan kolom nomor_pengajuan terisi untuk pengajuan tertentu.
+ */
+function ensureNomorPengajuan(PDO $pdo, int $idPengajuan): string
+{
+    $stmt = $pdo->prepare("SELECT id_pengajuan, nomor_pengajuan, tanggal_pengajuan FROM pengajuan_kredit WHERE id_pengajuan = ?");
+    $stmt->execute([$idPengajuan]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$row) {
+        return sprintf('KRD-%s-%04d', date('Y'), $idPengajuan);
+    }
+    $nomor = formatNomorPengajuan($row);
+    if (empty($row['nomor_pengajuan'])) {
+        try {
+            $pdo->prepare("UPDATE pengajuan_kredit SET nomor_pengajuan = ? WHERE id_pengajuan = ? AND nomor_pengajuan IS NULL")->execute([$nomor, $idPengajuan]);
+        } catch (Throwable $e) {
+            // Abaikan jika kolom belum ada atau bentrok
+        }
+    }
+    return $nomor;
+}
+
+/**
+ * Catat riwayat status pengajuan (append-only).
+ */
+function recordPengajuanStatusHistory(
+    PDO $pdo,
+    int $idPengajuan,
+    int $userId,
+    string $role,
+    string $aktivitas,
+    string $statusLabel,
+    ?string $catatan = null
+): void {
+    try {
+        $stmt = $pdo->prepare("
+            INSERT INTO pengajuan_status_history (id_pengajuan, id_user, user_role, aktivitas, status_label, catatan)
+            VALUES (?, ?, ?, ?, ?, ?)
+        ");
+        $stmt->execute([$idPengajuan, $userId, $role, $aktivitas, $statusLabel, $catatan]);
+    } catch (Throwable $e) {
+        error_log('recordPengajuanStatusHistory: ' . $e->getMessage());
+    }
+}
+
+/**
+ * Ambil dokumen MASTER Excel versi terbaru pada pengajuan.
+ */
+function getLatestMasterDocument(PDO $pdo, int $idPengajuan): ?array
+{
+    try {
+        $stmt = $pdo->prepare("
+            SELECT id_dokumen, original_filename, version_number, file_size, created_at
+            FROM pengajuan_dokumen
+            WHERE id_pengajuan = ? AND folder_type = 'MASTER' AND is_latest = 1 AND is_deleted = 0
+            ORDER BY version_number DESC, id_dokumen DESC
+            LIMIT 1
+        ");
+        $stmt->execute([$idPengajuan]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row ?: null;
+    } catch (Throwable $e) {
+        return null;
+    }
+}
+
+/**
+ * Periksa kelengkapan MASTER Excel & dokumen pendukung sebelum dikirim ke atasan.
+ *
+ * @return array{ready:bool,has_master:bool,master_doc:?array,total_docs:int,total_supporting:int,missing:array<int,string>}
+ */
+function checkKelengkapanPengajuanUntukKirim(PDO $pdo, int $idPengajuan): array
+{
+    $masterDoc = getLatestMasterDocument($pdo, $idPengajuan);
+    $hasMaster = ($masterDoc !== null);
+
+    $totalDocs = 0;
+    $totalSupporting = 0;
+    $hasIdentitas = false;
+    $hasAgunanOrSurvey = false;
+
+    try {
+        $stmt = $pdo->prepare("
+            SELECT folder_type, COUNT(*) AS cnt
+            FROM pengajuan_dokumen
+            WHERE id_pengajuan = ? AND is_latest = 1 AND is_deleted = 0
+            GROUP BY folder_type
+        ");
+        $stmt->execute([$idPengajuan]);
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $cnt = (int) $r['cnt'];
+            $totalDocs += $cnt;
+            $ft = (string) $r['folder_type'];
+            if ($ft !== 'MASTER') {
+                $totalSupporting += $cnt;
+            }
+            if ($ft === 'IDENTITAS_NASABAH' && $cnt > 0) {
+                $hasIdentitas = true;
+            }
+            if (in_array($ft, ['AGUNAN', 'SURVEY', 'DOKUMEN_PENDUKUNG'], true) && $cnt > 0) {
+                $hasAgunanOrSurvey = true;
+            }
+        }
+    } catch (Throwable $e) {
+    }
+
+    // Fallback cek kolom legacy jika belum ada di pengajuan_dokumen
+    if (!$hasIdentitas || !$hasAgunanOrSurvey) {
+        try {
+            $stmtP = $pdo->prepare("SELECT file_pendukung, file_jaminan, foto_rumah, foto_usaha FROM pengajuan_kredit WHERE id_pengajuan = ?");
+            $stmtP->execute([$idPengajuan]);
+            $pRow = $stmtP->fetch(PDO::FETCH_ASSOC) ?: [];
+            if (!empty($pRow['file_pendukung'])) {
+                $hasIdentitas = true;
+            }
+            if (!empty($pRow['file_jaminan']) || !empty($pRow['foto_rumah']) || !empty($pRow['foto_usaha'])) {
+                $hasAgunanOrSurvey = true;
+            }
+        } catch (Throwable $e) {
+        }
+    }
+
+    $missing = [];
+    if (!$hasMaster) {
+        $missing[] = 'File MASTER Excel (.xlsx / .xls) pada folder MASTER belum diunggah.';
+    }
+    if ($totalSupporting === 0 && !$hasIdentitas && !$hasAgunanOrSurvey) {
+        $missing[] = 'Belum ada dokumen atau foto pendukung (Identitas Nasabah / Agunan / Survey).';
+    }
+
+    return [
+        'ready' => ($hasMaster && empty($missing)),
+        'has_master' => $hasMaster,
+        'master_doc' => $masterDoc,
+        'total_docs' => $totalDocs,
+        'total_supporting' => $totalSupporting,
+        'missing' => $missing,
+    ];
+}
+
+/**
+ * Resolusi label 11 tahap status pengajuan secara akurat tanpa merusak data lama.
+ *
+ * @return array{label:string,badge:string}
+ */
+function getDetailedStatusInfo(PDO $pdo, array $row): array
+{
+    $st = strtolower((string) ($row['status_pengajuan'] ?? 'draft'));
+    $pos = strtolower((string) ($row['posisi_saat_ini'] ?? 'analis'));
+    $idPengajuan = (int) ($row['id_pengajuan'] ?? 0);
+
+    switch ($st) {
+        case 'draft':
+            $check = $idPengajuan > 0 ? checkKelengkapanPengajuanUntukKirim($pdo, $idPengajuan) : ['ready' => false];
+            if (!empty($check['ready'])) {
+                return ['label' => 'Siap Dikirim', 'badge' => 'badge-info'];
+            }
+            return ['label' => 'Draft', 'badge' => 'badge-secondary'];
+        case 'diajukan':
+            return ['label' => ($pos === 'kasubag_analis' ? 'Diajukan' : 'Dalam Pemeriksaan'), 'badge' => 'badge-process'];
+        case 'kasubag':
+        case 'kepatuhan':
+        case 'proses':
+            return ['label' => 'Dalam Pemeriksaan', 'badge' => 'badge-process'];
+        case 'kabag':
+        case 'kadiv':
+        case 'direksi':
+            return ['label' => 'Menunggu Approval', 'badge' => 'badge-warning'];
+        case 'revisi':
+            // Cek apakah ada dokumen/MASTER baru setelah last_revision_at
+            $revisiDikerjakan = false;
+            if (!empty($row['last_revision_at']) && $idPengajuan > 0) {
+                try {
+                    $stmtNew = $pdo->prepare("SELECT COUNT(*) FROM pengajuan_dokumen WHERE id_pengajuan = ? AND created_at > ? AND is_deleted = 0");
+                    $stmtNew->execute([$idPengajuan, $row['last_revision_at']]);
+                    $revisiDikerjakan = ((int) $stmtNew->fetchColumn()) > 0;
+                } catch (Throwable $e) {
+                }
+            }
+            return $revisiDikerjakan
+                ? ['label' => 'Revisi Dikerjakan', 'badge' => 'badge-info']
+                : ['label' => 'Perlu Revisi', 'badge' => 'badge-danger'];
+        case 'diajukan_ulang':
+        case 'revisi_diajukan':
+            return ['label' => 'Diajukan Ulang', 'badge' => 'badge-process'];
+        case 'disetujui':
+            return ['label' => 'Disetujui', 'badge' => 'badge-active'];
+        case 'selesai':
+            return ['label' => 'Disahkan', 'badge' => 'badge-success'];
+        case 'ditolak':
+            return ['label' => 'Ditolak', 'badge' => 'badge-sick'];
+        default:
+            return ['label' => ucfirst($st), 'badge' => 'badge-secondary'];
+    }
+}
+
+/**
+ * Kirim pengajuan berstatus draft dari analis ke atasan pertama secara transaksional.
+ *
+ * @return array{success:bool,message:string,target_role?:string}
+ */
+function submitPengajuanKeAtasan(PDO $pdo, int $idPengajuan, int $userId, string $userRole, string $catatan = ''): array
+{
+    $catatan = sanitizeApprovalCatatan($catatan !== '' ? $catatan : 'Pengajuan dikirim ke atasan untuk diperiksa.');
+    try {
+        $pdo->beginTransaction();
+
+        $stmt = $pdo->prepare("SELECT * FROM pengajuan_kredit WHERE id_pengajuan = ? FOR UPDATE");
+        $stmt->execute([$idPengajuan]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            $pdo->rollBack();
+            return ['success' => false, 'message' => 'Pengajuan tidak ditemukan.'];
+        }
+
+        if ($userRole !== 'Superadmin' && (int) ($row['input_by'] ?? 0) !== $userId) {
+            $pdo->rollBack();
+            return ['success' => false, 'message' => 'Anda tidak memiliki izin mengirim pengajuan ini.'];
+        }
+
+        $curStatus = strtolower((string) ($row['status_pengajuan'] ?? ''));
+        if ($curStatus !== 'draft') {
+            $pdo->rollBack();
+            return ['success' => false, 'message' => 'Pengajuan sudah pernah dikirim (status saat ini: ' . strtoupper($curStatus) . ').'];
+        }
+
+        $kelengkapan = checkKelengkapanPengajuanUntukKirim($pdo, $idPengajuan);
+        if (!$kelengkapan['ready']) {
+            $pdo->rollBack();
+            return ['success' => false, 'message' => 'Dokumen wajib belum lengkap: ' . implode(' ', $kelengkapan['missing'])];
+        }
+
+        require_once __DIR__ . '/approval_routing.php';
+        $targetRole = resolve_next_active_role($pdo, 'kasubag_analis') ?? 'kasubag_analis';
+        $nomor = formatNomorPengajuan($row);
+        $masterDoc = $kelengkapan['master_doc'];
+        $masterDocId = $masterDoc ? (int) $masterDoc['id_dokumen'] : null;
+        $masterVer = $masterDoc ? (int) $masterDoc['version_number'] : null;
+
+        $upd = $pdo->prepare("
+            UPDATE pengajuan_kredit
+            SET status_pengajuan = 'diajukan',
+                posisi_saat_ini = ?,
+                nomor_pengajuan = COALESCE(nomor_pengajuan, ?),
+                submitted_at = NOW(),
+                submitted_by = ?,
+                master_version_checked = ?
+            WHERE id_pengajuan = ? AND status_pengajuan = 'draft'
+        ");
+        $upd->execute([$targetRole, $nomor, $userId, $masterVer, $idPengajuan]);
+        if ($upd->rowCount() === 0) {
+            $pdo->rollBack();
+            return ['success' => false, 'message' => 'Pengajuan sudah dikirim sebelumnya (dicegah pengiriman ganda).'];
+        }
+
+        $log = $pdo->prepare("
+            INSERT INTO approval_kredit (id_pengajuan, id_user, level_approval, keputusan, catatan, master_doc_id, master_version)
+            VALUES (?, ?, 'analis', 'setuju', ?, ?, ?)
+        ");
+        $log->execute([$idPengajuan, $userId, $catatan, $masterDocId, $masterVer]);
+
+        recordPengajuanStatusHistory($pdo, $idPengajuan, $userId, $userRole, 'Mengirim ke atasan (' . getRoleDisplay($targetRole) . ')', 'Diajukan', $catatan);
+        auditLog($pdo, $userId, "Mengirim pengajuan {$nomor} (ID: {$idPengajuan}) ke {$targetRole}");
+
+        $nextUsers = get_active_users_for_role($pdo, $targetRole);
+        foreach ($nextUsers as $nu) {
+            createNotification(
+                $nu['id_user'],
+                $idPengajuan,
+                'submitted',
+                'Pengajuan Baru Masuk (' . $nomor . ')',
+                "Pengajuan kredit {$nomor} a.n {$row['nama_debitur']} (Rp " . number_format((float) $row['jumlah_kredit'], 0, ',', '.') . ") telah dikirim oleh Analis untuk diperiksa.",
+                'analis',
+                $targetRole
+            );
+        }
+
+        $pdo->commit();
+        return ['success' => true, 'message' => "Pengajuan {$nomor} berhasil dikirim ke " . getRoleDisplay($targetRole) . '.', 'target_role' => $targetRole];
+    } catch (Throwable $e) {
+        try { $pdo->rollBack(); } catch (Throwable $x) {}
+        error_log('submitPengajuanKeAtasan: ' . $e->getMessage());
+        return ['success' => false, 'message' => 'Gagal mengirim pengajuan: ' . $e->getMessage()];
+    }
 }
 
 ?>

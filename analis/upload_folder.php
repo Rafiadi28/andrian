@@ -50,8 +50,21 @@ if ($selectedId > 0) {
     }
     if ($data) {
         $can_edit = canEditPengajuan($data);
+        $kelengkapan = checkKelengkapanPengajuanUntukKirim($pdo, (int) $data['id_pengajuan']);
+        $statusInfo = getDetailedStatusInfo($pdo, $data);
+        $nomorPengajuan = formatNomorPengajuan($data);
+        $lastUploadAt = null;
+        try {
+            $stmtLU = $pdo->prepare("SELECT MAX(created_at) FROM pengajuan_dokumen WHERE id_pengajuan = ? AND is_deleted = 0");
+            $stmtLU->execute([(int) $data['id_pengajuan']]);
+            $lastUploadAt = $stmtLU->fetchColumn() ?: null;
+        } catch (Throwable $e) {}
     }
 }
+
+$flashSubmitSuccess = $_SESSION['flash_submit_success'] ?? '';
+$flashSubmitError = $_SESSION['flash_submit_error'] ?? '';
+unset($_SESSION['flash_submit_success'], $_SESSION['flash_submit_error']);
 
 $page_title = 'Upload Folder & Dokumen Pendukung';
 $page_subtitle = 'Unggah satu folder foto, arsip ZIP, atau dokumen per kategori terpisah dari MASTER Excel';
@@ -122,6 +135,13 @@ $page_actions = $data
         <?php include __DIR__ . '/../includes/page_header.inc.php'; ?>
 
         <div class="uf-wrap">
+            <?php if ($flashSubmitSuccess !== ''): ?>
+                <div class="alert alert-success" style="margin-bottom:1rem;">✔ <?= htmlspecialchars($flashSubmitSuccess) ?></div>
+            <?php endif; ?>
+            <?php if ($flashSubmitError !== ''): ?>
+                <div class="alert alert-danger" style="margin-bottom:1rem;">⚠️ <?= htmlspecialchars($flashSubmitError) ?></div>
+            <?php endif; ?>
+
             <div class="uf-selector-card">
                 <div class="uf-selector-row">
                     <div>
@@ -157,6 +177,79 @@ $page_actions = $data
                         <span class="uf-chip" title="<?= htmlspecialchars($fLabel) ?>"><?= htmlspecialchars($fKey) ?></span>
                     <?php endforeach; ?>
                 </div>
+
+                <?php if ($data): ?>
+                    <div style="margin-top:1rem; padding:1rem; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px;">
+                        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:0.75rem; font-size:0.84rem;">
+                            <div>
+                                <span style="color:#64748b; display:block; font-size:0.74rem;">Nomor Pengajuan</span>
+                                <strong><?= htmlspecialchars($nomorPengajuan) ?></strong>
+                            </div>
+                            <div>
+                                <span style="color:#64748b; display:block; font-size:0.74rem;">Nama Debitur</span>
+                                <strong><?= htmlspecialchars($data['nama_debitur'] ?? '-') ?></strong>
+                            </div>
+                            <div>
+                                <span style="color:#64748b; display:block; font-size:0.74rem;">Tanggal Upload Terakhir</span>
+                                <strong><?= $lastUploadAt ? date('d-m-Y H:i', strtotime($lastUploadAt)) : '-' ?></strong>
+                            </div>
+                            <div>
+                                <span style="color:#64748b; display:block; font-size:0.74rem;">File MASTER Excel</span>
+                                <strong><?= !empty($kelengkapan['master_doc']) ? htmlspecialchars($kelengkapan['master_doc']['original_filename']) . ' (v' . (int) $kelengkapan['master_doc']['version_number'] . ')' : '<span style="color:#dc2626;">Belum diunggah</span>' ?></strong>
+                            </div>
+                            <div>
+                                <span style="color:#64748b; display:block; font-size:0.74rem;">Total Dokumen &amp; Foto</span>
+                                <strong><?= (int) ($kelengkapan['total_docs'] ?? 0) ?> file</strong>
+                            </div>
+                            <div>
+                                <span style="color:#64748b; display:block; font-size:0.74rem;">Status Pengajuan</span>
+                                <span class="badge <?= htmlspecialchars($statusInfo['badge']) ?>"><?= htmlspecialchars($statusInfo['label']) ?></span>
+                            </div>
+                        </div>
+
+                        <?php if (!empty($kelengkapan['missing'])): ?>
+                            <div class="alert alert-warning" style="margin-top:0.85rem; margin-bottom:0; font-size:0.82rem;">
+                                <strong>Kekurangan Dokumen Wajib Sebelum Dikirim:</strong>
+                                <ul style="margin:0.3rem 0 0 1.2rem; padding:0;">
+                                    <?php foreach ($kelengkapan['missing'] as $miss): ?>
+                                        <li><?= htmlspecialchars($miss) ?></li>
+                                    <?php endforeach; ?>
+                                </ul>
+                            </div>
+                        <?php endif; ?>
+
+                        <div style="margin-top:0.95rem; display:flex; flex-wrap:wrap; gap:0.65rem; align-items:center;">
+                            <?php if (($data['status_pengajuan'] ?? '') === 'draft'): ?>
+                                <form method="POST" action="<?= BASE_URL ?>/api/pengajuan_submit.php" style="margin:0;"
+                                      onsubmit="return confirm('Apakah Anda yakin ingin mengirim pengajuan kredit ini kepada atasan untuk diperiksa?');">
+                                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">
+                                    <input type="hidden" name="id_pengajuan" value="<?= (int) $data['id_pengajuan'] ?>">
+                                    <input type="hidden" name="action" value="kirim_atasan">
+                                    <button type="submit" class="btn btn-primary" <?= $kelengkapan['ready'] ? '' : 'disabled style="opacity:0.55; cursor:not-allowed;"' ?>>
+                                        📤 KIRIM KE ATASAN
+                                    </button>
+                                </form>
+                            <?php elseif (in_array($data['status_pengajuan'] ?? '', ['revisi', 'ditolak'], true)): ?>
+                                <form method="POST" action="<?= BASE_URL ?>/api/pengajuan_submit.php" style="margin:0;"
+                                      onsubmit="var c=prompt('Catatan perbaikan untuk atasan (opsional):','Revisi telah dilengkapi'); if(c===null) return false; this.querySelector('[name=catatan]').value=c; return confirm('Kirim ulang pengajuan kredit yang telah direvisi kepada atasan?');">
+                                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">
+                                    <input type="hidden" name="id_pengajuan" value="<?= (int) $data['id_pengajuan'] ?>">
+                                    <input type="hidden" name="action" value="kirim_ulang">
+                                    <input type="hidden" name="catatan" value="">
+                                    <button type="submit" class="btn btn-success">
+                                        📤 KIRIM ULANG KE ATASAN
+                                    </button>
+                                </form>
+                            <?php else: ?>
+                                <span style="font-size:0.82rem; color:#475569;">
+                                    ✔ Pengajuan sudah dikirim<?= !empty($data['submitted_at']) ? ' pada ' . date('d-m-Y H:i', strtotime($data['submitted_at'])) : '' ?>.
+                                    Posisi saat ini: <strong><?= htmlspecialchars(getRoleDisplay($data['posisi_saat_ini'] ?? '')) ?></strong>.
+                                </span>
+                            <?php endif; ?>
+                            <a href="riwayat.php?view=status" class="btn btn-secondary btn-sm">Lihat Status Pengajuan &rarr;</a>
+                        </div>
+                    </div>
+                <?php endif; ?>
 
                 <?php if ($data && !$can_edit): ?>
                     <div class="alert alert-warning" style="margin-top:0.85rem; margin-bottom:0;">

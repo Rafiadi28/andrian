@@ -1366,6 +1366,50 @@ function bankKreditEnsurePengajuanDocumentSchema(PDO $pdo)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
             ");
         }
+
+        // Kolom workflow pengiriman & nomor pengajuan di pengajuan_kredit
+        $pkCols = [
+            'nomor_pengajuan' => "ALTER TABLE pengajuan_kredit ADD COLUMN nomor_pengajuan VARCHAR(40) NULL AFTER id_pengajuan",
+            'submitted_at' => "ALTER TABLE pengajuan_kredit ADD COLUMN submitted_at DATETIME NULL AFTER tanggal_pengajuan",
+            'submitted_by' => "ALTER TABLE pengajuan_kredit ADD COLUMN submitted_by INT NULL AFTER submitted_at",
+            'master_version_checked' => "ALTER TABLE pengajuan_kredit ADD COLUMN master_version_checked INT NULL AFTER submitted_by",
+        ];
+        foreach ($pkCols as $colName => $sql) {
+            if ($pdo->query("SHOW COLUMNS FROM pengajuan_kredit LIKE '{$colName}'")->rowCount() === 0) {
+                $pdo->exec($sql);
+            }
+        }
+
+        // Kolom referensi versi MASTER & revisi bagian di approval_kredit
+        $akCols = [
+            'master_doc_id' => "ALTER TABLE approval_kredit ADD COLUMN master_doc_id INT NULL AFTER catatan",
+            'master_version' => "ALTER TABLE approval_kredit ADD COLUMN master_version INT NULL AFTER master_doc_id",
+            'revisi_bagian' => "ALTER TABLE approval_kredit ADD COLUMN revisi_bagian TEXT NULL AFTER master_version",
+        ];
+        foreach ($akCols as $colName => $sql) {
+            if ($pdo->query("SHOW COLUMNS FROM approval_kredit LIKE '{$colName}'")->rowCount() === 0) {
+                $pdo->exec($sql);
+            }
+        }
+
+        // Tabel riwayat status pengajuan (append-only)
+        $histExists = $pdo->query("SHOW TABLES LIKE 'pengajuan_status_history'")->rowCount() > 0;
+        if (!$histExists) {
+            $pdo->exec("
+                CREATE TABLE pengajuan_status_history (
+                    id_history INT AUTO_INCREMENT PRIMARY KEY,
+                    id_pengajuan INT NOT NULL,
+                    id_user INT NOT NULL,
+                    user_role VARCHAR(50) NOT NULL,
+                    aktivitas VARCHAR(255) NOT NULL,
+                    status_label VARCHAR(60) NOT NULL,
+                    catatan TEXT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    INDEX idx_psh_pengajuan (id_pengajuan, created_at),
+                    FOREIGN KEY (id_pengajuan) REFERENCES pengajuan_kredit(id_pengajuan) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ");
+        }
     } catch (Throwable $e) {
         error_log('bankKreditEnsurePengajuanDocumentSchema: ' . $e->getMessage());
     }

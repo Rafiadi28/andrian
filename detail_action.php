@@ -86,5 +86,50 @@ if ($action === 'kirim_ulang' && $id_pengajuan > 0) {
     }
 }
 
+if ($action === 'atasan_decision' && $id_pengajuan > 0) {
+    $role = (string) ($_SESSION['role'] ?? '');
+    $keputusan = strtolower(trim((string) ($_POST['keputusan'] ?? '')));
+    $catatan = trim((string) ($_POST['catatan'] ?? ''));
+    $revisiBagian = is_array($_POST['revisi_bagian'] ?? null) ? $_POST['revisi_bagian'] : [];
+
+    if (!in_array($keputusan, ['setuju', 'revisi', 'tolak'], true)) {
+        header('Location: detail.php?id=' . $id_pengajuan . '&msg=decision_err&err=' . urlencode('Keputusan tidak valid.'));
+        exit;
+    }
+    if (in_array($keputusan, ['revisi', 'tolak'], true) && $catatan === '') {
+        header('Location: detail.php?id=' . $id_pengajuan . '&msg=decision_err&err=' . urlencode('Catatan / alasan wajib diisi untuk revisi atau penolakan.'));
+        exit;
+    }
+
+    // Petakan bagian revisi ke tab analisis sistem yang ada
+    $bagianToTab = [
+        'RINGKASAN' => 'pemohon',
+        'AGUNAN' => 'agunan',
+        'AGUNAN KENDARAAN' => 'agunan',
+        '6 C' => '6c',
+        'SCORE' => 'scoring',
+        'CASH FLOW' => 'neraca',
+        'Dokumen identitas' => 'pemohon',
+        'Foto agunan' => 'agunan',
+        'Foto survei' => 'usaha',
+        'Dokumen pendukung lainnya' => 'struktur',
+    ];
+    $revisiTabs = [];
+    foreach ($revisiBagian as $bg) {
+        if (isset($bagianToTab[$bg])) {
+            $revisiTabs[] = $bagianToTab[$bg];
+        }
+    }
+    $revisiTabs = array_values(array_unique($revisiTabs));
+
+    $res = processApproval($pdo, $id_pengajuan, $role, (int) $_SESSION['user_id'], $keputusan, $catatan, $revisiTabs, $revisiBagian);
+    if ($res['success']) {
+        header('Location: detail.php?id=' . $id_pengajuan . '&msg=decision_ok');
+    } else {
+        header('Location: detail.php?id=' . $id_pengajuan . '&msg=decision_err&err=' . urlencode($res['message']));
+    }
+    exit;
+}
+
 header('Location: index.php');
 exit;

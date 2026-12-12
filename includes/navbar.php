@@ -151,8 +151,8 @@ $isKepDocOpen      = in_array($navBaseFile, ['upload_dokumen.php', 'hasil_dokume
             <a href="<?= BASE_URL ?>/analis/import_excel.php" class="<?= $isNavActive('/analis/import_excel.php') ?>" title="Import Excel Analisis">
                 <?= $ico_doc ?> <span class="nav-text">Import Excel Analisis</span>
             </a>
-            <a href="<?= BASE_URL ?>/analis/upload_folder.php" class="<?= $isNavActive('/analis/upload_folder.php') ?>" title="Upload Folder &amp; Dokumen">
-                <?= $ico_folder ?> <span class="nav-text">Upload Folder</span>
+            <a href="<?= BASE_URL ?>/analis/upload_folder.php" class="<?= $isNavActive('/analis/upload_folder.php') ?>" title="ANALISA KREDIT &amp; Dokumen">
+                <?= $ico_folder ?> <span class="nav-text">ANALISA KREDIT &amp; Dokumen</span>
             </a>
 
             <div class="nav-group-label">Monitoring &amp; Revisi</div>
@@ -172,8 +172,8 @@ $isKepDocOpen      = in_array($navBaseFile, ['upload_dokumen.php', 'hasil_dokume
             <a href="<?= BASE_URL ?>/kasubag_analis/dashboard.php" class="<?= $isNavActive('/kasubag_analis/dashboard.php') ?>" title="Dashboard Monitoring">
                 <?= $ico_dashboard ?> <span class="nav-text">Dashboard Monitoring</span>
             </a>
-            <a href="<?= BASE_URL ?>/kasubag_analis/proses.php" class="<?= $isNavActive('/kasubag_analis/proses.php') ?>" title="Review Pengajuan">
-                <?= $ico_clipboard ?> <span class="nav-text">Review Pengajuan</span>
+            <a href="<?= BASE_URL ?>/kasubag_analis/proses.php" class="<?= $isNavActive('/kasubag_analis/proses.php') ?>" title="Pengajuan Masuk">
+                <?= $ico_clipboard ?> <span class="nav-text">Pengajuan Masuk</span>
             </a>
             <a href="<?= BASE_URL ?>/kasubag_analis/riwayat.php" class="<?= $isNavActive('/kasubag_analis/riwayat.php') ?>" title="Riwayat Approval">
                 <?= $ico_history ?> <span class="nav-text">Riwayat Approval</span>
@@ -201,8 +201,8 @@ $isKepDocOpen      = in_array($navBaseFile, ['upload_dokumen.php', 'hasil_dokume
             <a href="<?= BASE_URL ?>/kabag_kredit/dashboard.php" class="<?= $isNavActive('/kabag_kredit/dashboard.php') ?>" title="Monitoring Kredit">
                 <?= $ico_chart ?> <span class="nav-text">Monitoring Kredit</span>
             </a>
-            <a href="<?= BASE_URL ?>/kabag_kredit/proses.php" class="<?= $isNavActive('/kabag_kredit/proses.php') ?>" title="Approval Kredit">
-                <?= $ico_approve ?> <span class="nav-text">Approval Kredit</span>
+            <a href="<?= BASE_URL ?>/kabag_kredit/proses.php" class="<?= $isNavActive('/kabag_kredit/proses.php') ?>" title="Pengajuan Masuk">
+                <?= $ico_approve ?> <span class="nav-text">Pengajuan Masuk</span>
             </a>
             <a href="<?= BASE_URL ?>/kabag_kredit/riwayat.php" class="<?= $isNavActive('/kabag_kredit/riwayat.php') ?>" title="Riwayat Approval">
                 <?= $ico_team ?> <span class="nav-text">Riwayat Approval</span>
@@ -216,8 +216,8 @@ $isKepDocOpen      = in_array($navBaseFile, ['upload_dokumen.php', 'hasil_dokume
             <a href="<?= BASE_URL ?>/<?= $kadiv_folder ?>/dashboard.php" class="<?= $isNavActive('/' . $kadiv_folder . '/dashboard.php') ?>" title="Dashboard Persetujuan">
                 <?= $ico_dashboard ?> <span class="nav-text">Dashboard Persetujuan</span>
             </a>
-            <a href="<?= BASE_URL ?>/<?= $kadiv_folder ?>/proses.php" class="<?= $isNavActive('/' . $kadiv_folder . '/proses.php') ?>" title="Antrian Persetujuan">
-                <?= $ico_building ?> <span class="nav-text">Antrian Persetujuan</span>
+            <a href="<?= BASE_URL ?>/<?= $kadiv_folder ?>/proses.php" class="<?= $isNavActive('/' . $kadiv_folder . '/proses.php') ?>" title="Pengajuan Masuk">
+                <?= $ico_building ?> <span class="nav-text">Pengajuan Masuk</span>
             </a>
             <a href="<?= BASE_URL ?>/<?= $kadiv_folder ?>/riwayat.php" class="<?= $isNavActive('/' . $kadiv_folder . '/riwayat.php') ?>" title="Laporan &amp; Riwayat Kredit">
                 <?= $ico_doc ?> <span class="nav-text">Laporan Kredit</span>
@@ -229,8 +229,8 @@ $isKepDocOpen      = in_array($navBaseFile, ['upload_dokumen.php', 'hasil_dokume
             <a href="<?= BASE_URL ?>/direksi/dashboard.php" class="<?= $isNavActive('/direksi/dashboard.php') ?>" title="Executive Dashboard">
                 <?= $ico_star ?> <span class="nav-text">Executive Dashboard</span>
             </a>
-            <a href="<?= BASE_URL ?>/direksi/proses.php" class="<?= $isNavActive('/direksi/proses.php') ?>" title="Approval Final">
-                <?= $ico_approve ?> <span class="nav-text">Approval Final</span>
+            <a href="<?= BASE_URL ?>/direksi/proses.php" class="<?= $isNavActive('/direksi/proses.php') ?>" title="Pengajuan Masuk">
+                <?= $ico_approve ?> <span class="nav-text">Pengajuan Masuk</span>
             </a>
             <a href="<?= BASE_URL ?>/direksi/riwayat.php" class="<?= $isNavActive('/direksi/riwayat.php') ?>" title="Riwayat &amp; Monitoring Risiko">
                 <?= $ico_exclamation ?> <span class="nav-text">Monitoring Risiko</span>
@@ -277,8 +277,8 @@ $isKepDocOpen      = in_array($navBaseFile, ['upload_dokumen.php', 'hasil_dokume
             <a href="<?= BASE_URL ?>/kepatuhan/dashboard.php" class="<?= $isNavActive('/kepatuhan/dashboard.php') ?>" title="Dashboard">
                 <?= $ico_dashboard ?> <span class="nav-text">Dashboard</span>
             </a>
-            <a href="<?= BASE_URL ?>/kepatuhan/assesmen.php" class="<?= $isNavActive('/kepatuhan/assesmen.php') ?>" title="Antrian Assesmen">
-                <?= $ico_clipboard ?> <span class="nav-text">Antrian Assesmen</span>
+            <a href="<?= BASE_URL ?>/kepatuhan/assesmen.php" class="<?= $isNavActive('/kepatuhan/assesmen.php') ?>" title="Pengajuan Masuk">
+                <?= $ico_clipboard ?> <span class="nav-text">Pengajuan Masuk</span>
             </a>
             <a href="<?= BASE_URL ?>/kepatuhan/riwayat.php" class="<?= $isNavActive('/kepatuhan/riwayat.php') ?>" title="Riwayat Assesmen">
                 <?= $ico_history ?> <span class="nav-text">Riwayat Assesmen</span>

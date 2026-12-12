@@ -67,9 +67,15 @@ if ($page > $total_pages && $total_pages > 0) $page = $total_pages;
 
 $offset = ($page - 1) * $per_page;
 
-// Get paginated data (Optimized SELECT *)
-$select_cols = "id_pengajuan, tanggal_pengajuan, nama_debitur, pekerjaan, jumlah_kredit, jenis_kredit";
-$stmt = $pdo->prepare("SELECT $select_cols FROM pengajuan_kredit WHERE $where_clause ORDER BY $sort $order LIMIT " . intval($per_page) . " OFFSET " . intval($offset));
+// Get paginated data (Optimized SELECT)
+$select_cols = "p.id_pengajuan, p.nomor_pengajuan, p.tanggal_pengajuan, p.submitted_at, p.nama_debitur, p.pekerjaan, p.jumlah_kredit, p.jenis_kredit, p.status_pengajuan, p.posisi_saat_ini, p.last_revision_at, u.nama AS nama_analis";
+$where_aliased = str_replace(
+    ['posisi_saat_ini', 'status_pengajuan', 'nama_debitur', 'pekerjaan', 'nik'],
+    ['p.posisi_saat_ini', 'p.status_pengajuan', 'p.nama_debitur', 'p.pekerjaan', 'p.nik'],
+    $where_clause
+);
+$sort_aliased = 'p.' . $sort;
+$stmt = $pdo->prepare("SELECT $select_cols FROM pengajuan_kredit p LEFT JOIN users u ON p.input_by = u.id_user WHERE $where_aliased ORDER BY $sort_aliased $order LIMIT " . intval($per_page) . " OFFSET " . intval($offset));
 $stmt->execute($params);
 $pending_items = $stmt->fetchAll();
 
@@ -197,27 +203,34 @@ function sort_link_proses($column, $label) {
                     <table class="table-stack">
                         <thead>
                             <tr>
-                                <th><?= sort_link_proses('tanggal_pengajuan', 'Tgl Input') ?></th>
+                                <th>Nomor Pengajuan</th>
                                 <th><?= sort_link_proses('nama_debitur', 'Debitur') ?></th>
-                                <th><?= sort_link_proses('jumlah_kredit', 'Nominal') ?></th>
-                                <th>Jenis</th>
+                                <th>Analis</th>
+                                <th><?= sort_link_proses('jumlah_kredit', 'Plafond') ?></th>
+                                <th><?= sort_link_proses('tanggal_pengajuan', 'Tgl Kirim') ?></th>
+                                <th>Status Pemeriksaan</th>
                                 <th>Aksi</th>
                             </tr>
                         </thead>
                         <tbody>
-                            <?php foreach($pending_items as $item): ?>
+                            <?php foreach($pending_items as $item):
+                                $stInfoItem = getDetailedStatusInfo($pdo, $item);
+                                $tglKirimItem = !empty($item['submitted_at']) ? date('d/m/Y H:i', strtotime($item['submitted_at'])) : date('d/m/Y', strtotime($item['tanggal_pengajuan']));
+                            ?>
                             <tr>
-                                <td data-label="Tgl"><?= date('d/M/Y', strtotime($item['tanggal_pengajuan'])) ?></td>
+                                <td data-label="Nomor"><code><?= htmlspecialchars(formatNomorPengajuan($item)) ?></code></td>
                                 <td data-label="Debitur">
                                     <strong><?= htmlspecialchars($item['nama_debitur']) ?></strong><br>
                                     <small class="text-muted"><?= htmlspecialchars($item['pekerjaan']) ?></small>
                                 </td>
-                                <td data-label="Nominal"><?= formatRupiah($item['jumlah_kredit']) ?></td>
-                                <td data-label="Jenis"><span class="badge badge-process"><?= htmlspecialchars($item['jenis_kredit'] ?? '-') ?></span></td>
+                                <td data-label="Analis"><?= htmlspecialchars($item['nama_analis'] ?? '-') ?></td>
+                                <td data-label="Plafond"><?= formatRupiah($item['jumlah_kredit']) ?></td>
+                                <td data-label="Tgl Kirim"><?= htmlspecialchars($tglKirimItem) ?></td>
+                                <td data-label="Status"><span class="badge <?= htmlspecialchars($stInfoItem['badge']) ?>"><?= htmlspecialchars($stInfoItem['label']) ?></span></td>
                                 <td data-label="Aksi">
                                     <div class="table-actions">
-                                        <a href="../detail.php?id=<?= $item['id_pengajuan'] ?>" class="btn btn-secondary btn-sm">Detail</a>
-                                        <button onclick="openModal('<?= $item['id_pengajuan'] ?>', '<?= htmlspecialchars($item['nama_debitur'], ENT_QUOTES) ?>', '<?= formatRupiah($item['jumlah_kredit']) ?>')" class="btn btn-primary btn-sm">Proses</button>
+                                        <a href="../detail.php?id=<?= $item['id_pengajuan'] ?>" class="btn btn-primary btn-sm">Detail</a>
+                                        <button onclick="openModal('<?= $item['id_pengajuan'] ?>', '<?= htmlspecialchars($item['nama_debitur'], ENT_QUOTES) ?>', '<?= formatRupiah($item['jumlah_kredit']) ?>')" class="btn btn-secondary btn-sm">Proses</button>
                                     </div>
                                 </td>
                             </tr>

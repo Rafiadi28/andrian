@@ -152,8 +152,11 @@ $timeline = $stmt->fetchAll();
 
 <body>
     <?php
+    $nomorPengajuanDetail = formatNomorPengajuan($data);
+    $statusDetailInfo = getDetailedStatusInfo($pdo, $data);
+    $latestMasterDetail = getLatestMasterDocument($pdo, (int) $data['id_pengajuan']);
     $page_title = 'Detail Pengajuan Kredit';
-    $page_subtitle = 'Debitur: ' . ($data['nama_debitur'] ?? '-') . ' (ID #' . (int) ($data['id_pengajuan'] ?? 0) . ')';
+    $page_subtitle = $nomorPengajuanDetail . ' • Debitur: ' . ($data['nama_debitur'] ?? '-') . ' (ID #' . (int) ($data['id_pengajuan'] ?? 0) . ')';
     $page_actions = '<a href="javascript:history.back()" class="btn btn-secondary btn-sm">&larr; Kembali</a> '
         . '<a href="print.php?id=' . (int) $data['id_pengajuan'] . '&from=detail" class="btn btn-success btn-sm" target="_blank">Cetak / PDF</a>';
     include __DIR__ . '/includes/navbar.php';
@@ -161,6 +164,14 @@ $timeline = $stmt->fetchAll();
 
     <div class="container">
         <?php include __DIR__ . '/includes/page_header.inc.php'; ?>
+
+        <?php if (($_GET['msg'] ?? '') === 'decision_ok'): ?>
+            <div class="alert alert-success" style="margin-bottom:1rem;">✔ Keputusan pemeriksaan berhasil disimpan dan diteruskan.</div>
+        <?php elseif (($_GET['msg'] ?? '') === 'kirim_ulang_ok'): ?>
+            <div class="alert alert-success" style="margin-bottom:1rem;">✔ Pengajuan berhasil dikirim ulang kepada atasan.</div>
+        <?php elseif (($_GET['msg'] ?? '') === 'decision_err'): ?>
+            <div class="alert alert-danger" style="margin-bottom:1rem;">⚠️ <?= htmlspecialchars((string) ($_GET['err'] ?? 'Gagal memproses keputusan.')) ?></div>
+        <?php endif; ?>
 
         <?php if (!$can_edit): ?>
         <div class="alert alert-info" style="background: #E0E7FF; border: 1px solid #4F46E5; color: #4338CA; padding: 1rem; border-radius: 0.5rem; margin-bottom: 1.5rem;">
@@ -209,7 +220,7 @@ $timeline = $stmt->fetchAll();
                 <div style="text-align: right; flex: 1 1 min-content; min-width: 250px; display: flex; flex-direction: column; align-items: flex-end;">
                     <h2 class="text-primary" style="margin-bottom: 0.5rem;"><?= formatRupiah($data['jumlah_kredit']) ?></h2>
                     <div style="display:flex; gap:0.5rem; align-items:center; justify-content:flex-end; flex-wrap: wrap;">
-                        <span class="badge badge-process"><?= strtoupper($data['status_pengajuan']) ?></span>
+                        <span class="badge <?= htmlspecialchars($statusDetailInfo['badge']) ?>"><?= htmlspecialchars($statusDetailInfo['label']) ?></span>
                         <?php // Action buttons: Edit (analis owner), Delete (owner or admin), Continue (if user's role matches posisi_saat_ini) ?>
                         <?php
                         $analis_edit_ok = $_SESSION['user_id'] == $data['input_by']
@@ -1444,6 +1455,88 @@ $timeline = $stmt->fetchAll();
             <?php endif; ?>
         </div>
 
+        <?php
+        $canAtasanDecide = (
+            ($_SESSION['role'] ?? '') !== 'analis'
+            && (($_SESSION['role'] ?? '') === ($data['posisi_saat_ini'] ?? '') || ($_SESSION['role'] ?? '') === 'Superadmin')
+            && in_array($data['status_pengajuan'] ?? '', pengajuanStatusesActivePipeline(), true)
+        );
+        if ($canAtasanDecide):
+            $bagianRevisiOptions = [
+                'RINGKASAN', 'AGUNAN', 'AGUNAN KENDARAAN', '6 C', 'SCORE',
+                'CASH FLOW', 'Dokumen identitas', 'Foto agunan', 'Foto survei', 'Dokumen pendukung lainnya',
+            ];
+        ?>
+        <h3 style="margin-top: 2rem;">Keputusan Pemeriksaan Atasan (<?= htmlspecialchars(getRoleDisplay((string) ($_SESSION['role'] ?? ''))) ?>)</h3>
+        <div class="card" style="border:2px solid #1e293b; padding:1.25rem;">
+            <div style="font-size:0.84rem; color:#475569; margin-bottom:0.85rem;">
+                Nomor Pengajuan: <strong><?= htmlspecialchars($nomorPengajuanDetail) ?></strong>
+                <?php if ($latestMasterDetail): ?>
+                    • Versi MASTER Excel Diperiksa: <strong><?= htmlspecialchars($latestMasterDetail['original_filename']) ?> (v<?= (int) $latestMasterDetail['version_number'] ?>)</strong>
+                <?php endif; ?>
+            </div>
+            <form method="POST" action="detail_action.php" id="formAtasanDecision" onsubmit="return validateAtasanDecision();">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="action" value="atasan_decision">
+                <input type="hidden" name="id_pengajuan" value="<?= (int) $data['id_pengajuan'] ?>">
+
+                <div style="display:flex; flex-wrap:wrap; gap:0.75rem; margin-bottom:1rem;">
+                    <label style="display:inline-flex; align-items:center; gap:0.4rem; padding:0.5rem 0.9rem; border:1px solid #16a34a; border-radius:8px; background:#f0fdf4; cursor:pointer; font-weight:700; color:#166534;">
+                        <input type="radio" name="keputusan" value="setuju" checked onchange="toggleAtasanBagian(this.value)"> A. Setujui &amp; Teruskan
+                    </label>
+                    <label style="display:inline-flex; align-items:center; gap:0.4rem; padding:0.5rem 0.9rem; border:1px solid #d97706; border-radius:8px; background:#fffbeb; cursor:pointer; font-weight:700; color:#92400e;">
+                        <input type="radio" name="keputusan" value="revisi" onchange="toggleAtasanBagian(this.value)"> B. Minta Revisi
+                    </label>
+                    <label style="display:inline-flex; align-items:center; gap:0.4rem; padding:0.5rem 0.9rem; border:1px solid #dc2626; border-radius:8px; background:#fef2f2; cursor:pointer; font-weight:700; color:#991b1b;">
+                        <input type="radio" name="keputusan" value="tolak" onchange="toggleAtasanBagian(this.value)"> C. Tolak Pengajuan
+                    </label>
+                </div>
+
+                <div id="atasanRevisiBagianBox" style="display:none; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:0.9rem; margin-bottom:0.9rem;">
+                    <strong style="display:block; font-size:0.84rem; margin-bottom:0.5rem; color:#92400e;">Pilih Bagian yang Harus Diperbaiki:</strong>
+                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:0.4rem; font-size:0.82rem;">
+                        <?php foreach ($bagianRevisiOptions as $optBg): ?>
+                            <label style="display:inline-flex; align-items:center; gap:0.4rem; cursor:pointer;">
+                                <input type="checkbox" name="revisi_bagian[]" value="<?= htmlspecialchars($optBg) ?>"> <?= htmlspecialchars($optBg) ?>
+                            </label>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+
+                <div style="margin-bottom:0.9rem;">
+                    <label for="atasan_catatan" style="display:block; font-weight:600; font-size:0.84rem; margin-bottom:0.3rem;">
+                        Catatan / Alasan Keputusan <span id="atasanCatatanReq" style="color:#dc2626; display:none;">(Wajib diisi)</span>
+                    </label>
+                    <textarea id="atasan_catatan" name="catatan" rows="3" style="width:100%; padding:0.55rem; border:1px solid #cbd5e1; border-radius:8px;" placeholder="Tuliskan catatan pemeriksaan, arahan revisi, atau alasan penolakan..."></textarea>
+                </div>
+
+                <button type="submit" class="btn btn-primary">✔ Simpan Keputusan Pemeriksaan</button>
+            </form>
+        </div>
+        <script>
+            function toggleAtasanBagian(val) {
+                document.getElementById('atasanRevisiBagianBox').style.display = (val === 'revisi') ? 'block' : 'none';
+                document.getElementById('atasanCatatanReq').style.display = (val === 'revisi' || val === 'tolak') ? 'inline' : 'none';
+            }
+            function validateAtasanDecision() {
+                const checked = document.querySelector('#formAtasanDecision input[name="keputusan"]:checked')?.value || 'setuju';
+                const note = (document.getElementById('atasan_catatan').value || '').trim();
+                if ((checked === 'revisi' || checked === 'tolak') && note === '') {
+                    alert('Catatan / alasan wajib diisi untuk keputusan Revisi atau Tolak.');
+                    return false;
+                }
+                if (checked === 'revisi') {
+                    const boxes = document.querySelectorAll('#atasanRevisiBagianBox input[type="checkbox"]:checked');
+                    if (boxes.length === 0) {
+                        alert('Pilih minimal satu bagian yang harus diperbaiki.');
+                        return false;
+                    }
+                }
+                return confirm('Simpan keputusan "' + checked.toUpperCase() + '" untuk pengajuan <?= htmlspecialchars($nomorPengajuanDetail, ENT_QUOTES) ?>?');
+            }
+        </script>
+        <?php endif; ?>
+
         <h3 style="margin-top: 2rem;">Riwayat Approval & Timeline</h3>
         <div class="card">
             <div class="timeline">
@@ -1463,7 +1556,15 @@ $timeline = $stmt->fetchAll();
                             <div class="timeline-title" style="color: var(--danger);">Eskalasi Otomatis (Skip Level)</div>
                             <div class="timeline-date">Posisi: <?= strtoupper(str_replace('_', ' ', $t['level_approval'])) ?></div>
                             <?php if (!empty($t['catatan'])): ?>
-                                <div class="timeline-note"><?= htmlspecialchars($t['catatan']) ?></div>
+                                <div class="timeline-note">
+                                    <?= htmlspecialchars($t['catatan']) ?>
+                                    <?php if (!empty($t['revisi_bagian'])): ?>
+                                        <br><small style="color:#b45309;"><strong>Bagian Revisi:</strong> <?= htmlspecialchars($t['revisi_bagian']) ?></small>
+                                    <?php endif; ?>
+                                    <?php if (!empty($t['master_version'])): ?>
+                                        <br><small style="color:#475569;"><strong>MASTER Excel:</strong> v<?= (int) $t['master_version'] ?></small>
+                                    <?php endif; ?>
+                                </div>
                             <?php endif; ?>
                         <?php else: ?>
                             <div class="timeline-title">Keputusan: <?= strtoupper($t['keputusan']) ?></div>
@@ -1473,7 +1574,15 @@ $timeline = $stmt->fetchAll();
                                 <span class="actor-role"><?= strtoupper($t['role_approver']) ?></span>
                             </span>
                             <?php if (!empty($t['catatan'])): ?>
-                                <div class="timeline-note"><?= htmlspecialchars($t['catatan']) ?></div>
+                                <div class="timeline-note">
+                                    <?= htmlspecialchars($t['catatan']) ?>
+                                    <?php if (!empty($t['revisi_bagian'])): ?>
+                                        <br><small style="color:#b45309;"><strong>Bagian Revisi:</strong> <?= htmlspecialchars($t['revisi_bagian']) ?></small>
+                                    <?php endif; ?>
+                                    <?php if (!empty($t['master_version'])): ?>
+                                        <br><small style="color:#475569;"><strong>MASTER Excel:</strong> v<?= (int) $t['master_version'] ?></small>
+                                    <?php endif; ?>
+                                </div>
                             <?php endif; ?>
                         <?php endif; ?>
                     </div>
@@ -1493,6 +1602,53 @@ $timeline = $stmt->fetchAll();
                 <?php endif; ?>
             </div>
         </div>
+
+        <?php
+        $statusHistoryRows = [];
+        try {
+            $stmtSH = $pdo->prepare("
+                SELECT h.*, u.nama AS actor_name
+                FROM pengajuan_status_history h
+                LEFT JOIN users u ON h.id_user = u.id_user
+                WHERE h.id_pengajuan = ?
+                ORDER BY h.created_at ASC, h.id_history ASC
+            ");
+            $stmtSH->execute([(int) $data['id_pengajuan']]);
+            $statusHistoryRows = $stmtSH->fetchAll(PDO::FETCH_ASSOC);
+        } catch (Throwable $e) {}
+        if (!empty($statusHistoryRows)):
+        ?>
+        <h3 style="margin-top: 1.5rem;">Riwayat Perubahan Status (Append-Only)</h3>
+        <div class="card">
+            <div class="table-responsive">
+                <table class="table-stack">
+                    <thead>
+                        <tr>
+                            <th>Tanggal</th>
+                            <th>Pengguna</th>
+                            <th>Aktivitas</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($statusHistoryRows as $sh): ?>
+                        <tr>
+                            <td><?= date('d-m-Y H:i', strtotime($sh['created_at'])) ?></td>
+                            <td><?= htmlspecialchars($sh['actor_name'] ?? '-') ?> <small class="text-muted">(<?= htmlspecialchars(getRoleDisplay((string) $sh['user_role'])) ?>)</small></td>
+                            <td>
+                                <?= htmlspecialchars($sh['aktivitas']) ?>
+                                <?php if (!empty($sh['catatan'])): ?>
+                                    <br><small class="text-muted"><?= htmlspecialchars($sh['catatan']) ?></small>
+                                <?php endif; ?>
+                            </td>
+                            <td><span class="badge badge-process"><?= htmlspecialchars($sh['status_label']) ?></span></td>
+                        </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <?php endif; ?>
     </div>
 
     <!-- Lightbox Modal -->
