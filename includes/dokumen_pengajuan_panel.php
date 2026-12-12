@@ -242,7 +242,7 @@ foreach ($docBundleV2['by_folder'] as $ft => $items) {
                     $verNum = (int) $doc['version_number'];
                     $isImg = PengajuanDocumentService::isImageExt((string) $doc['file_ext']);
                     $isExcel = in_array(strtolower((string) $doc['file_ext']), ['xls', 'xlsx'], true);
-                    $serveUrl = 'api/dokumen_serve.php?id=' . $docId;
+                    $serveUrl = BASE_URL . '/api/dokumen_serve.php?id=' . $docId;
                     $versions = $docBundleV2['versions_by_group'][$groupId] ?? [];
                     $verCount = count($versions);
                     $revStatus = (string) ($doc['revision_status'] ?? 'NONE');
@@ -411,6 +411,7 @@ foreach ($docBundleV2['by_folder'] as $ft => $items) {
 
 <script>
 (function() {
+    const API_BASE = <?= json_encode(BASE_URL . '/api', JSON_UNESCAPED_SLASHES) ?>;
     const PENGAJUAN_ID = <?= $docPengajuanId ?>;
     const CSRF = window.__CSRF_TOKEN__ || '';
     const CATEGORIES_BY_FOLDER = <?= json_encode($docCategories, JSON_UNESCAPED_UNICODE) ?>;
@@ -483,7 +484,7 @@ foreach ($docBundleV2['by_folder'] as $ft => $items) {
         fd.append('id_pengajuan', PENGAJUAN_ID);
         fd.append('mode', 'category');
         showStatus('Mengunggah ' + files.length + ' file...', true);
-        fetch('api/dokumen_upload.php', { method: 'POST', body: fd })
+        fetch(API_BASE + '/dokumen_upload.php', { method: 'POST', body: fd })
             .then(r => r.json())
             .then(d => {
                 if (d.success) { location.reload(); }
@@ -507,7 +508,7 @@ foreach ($docBundleV2['by_folder'] as $ft => $items) {
             fd.append('relative_paths[]', files[i].webkitRelativePath || files[i].name);
         }
         showStatus('Mengunggah folder (' + files.length + ' file)...', true);
-        fetch('api/dokumen_upload.php', { method: 'POST', body: fd })
+        fetch(API_BASE + '/dokumen_upload.php', { method: 'POST', body: fd })
             .then(r => r.json())
             .then(d => {
                 if (d.success) { location.reload(); }
@@ -525,7 +526,7 @@ foreach ($docBundleV2['by_folder'] as $ft => $items) {
         fd.append('id_pengajuan', PENGAJUAN_ID);
         fd.append('mode', 'zip');
         showStatus('Mengekstrak arsip ZIP secara aman...', true);
-        fetch('api/dokumen_upload.php', { method: 'POST', body: fd })
+        fetch(API_BASE + '/dokumen_upload.php', { method: 'POST', body: fd })
             .then(r => r.json())
             .then(d => {
                 if (d.success) { alert(d.message); location.reload(); }
@@ -539,7 +540,7 @@ foreach ($docBundleV2['by_folder'] as $ft => $items) {
     window.dmOpenZoomLightbox = function(docId, title) {
         zoomScale = 1; zoomRot = 0;
         const img = document.getElementById('dmZoomImg');
-        img.src = 'api/dokumen_serve.php?id=' + docId;
+        img.src = API_BASE + '/dokumen_serve.php?id=' + docId;
         img.style.transform = 'scale(1) rotate(0deg)';
         document.getElementById('dmZoomTitle').textContent = title || 'Preview Foto';
         document.getElementById('dmZoomModal').style.display = 'flex';
@@ -581,7 +582,7 @@ foreach ($docBundleV2['by_folder'] as $ft => $items) {
             fd.append('document_group_id', groupId);
             fd.append('keterangan', ket);
             fd.append('file', file);
-            fetch('api/dokumen_manage.php', { method: 'POST', body: fd })
+            fetch(API_BASE + '/dokumen_manage.php', { method: 'POST', body: fd })
                 .then(r => r.json())
                 .then(d => {
                     if (d.success) { alert(d.message); location.reload(); }
@@ -603,13 +604,13 @@ foreach ($docBundleV2['by_folder'] as $ft => $items) {
         fd1.append('csrf_token', CSRF); fd1.append('id_pengajuan', PENGAJUAN_ID);
         fd1.append('action', 'update_caption'); fd1.append('id_dokumen', docId); fd1.append('keterangan', newKet);
 
-        fetch('api/dokumen_manage.php', { method: 'POST', body: fd1 })
+        fetch(API_BASE + '/dokumen_manage.php', { method: 'POST', body: fd1 })
             .then(r => r.json())
             .then(() => {
                 const fd2 = new FormData();
                 fd2.append('csrf_token', CSRF); fd2.append('id_pengajuan', PENGAJUAN_ID);
                 fd2.append('action', 'link_section'); fd2.append('id_dokumen', docId); fd2.append('linked_section', newSec.trim());
-                return fetch('api/dokumen_manage.php', { method: 'POST', body: fd2 }).then(r => r.json());
+                return fetch(API_BASE + '/dokumen_manage.php', { method: 'POST', body: fd2 }).then(r => r.json());
             })
             .then(d => {
                 if (d.success) location.reload();
@@ -624,7 +625,7 @@ foreach ($docBundleV2['by_folder'] as $ft => $items) {
         fd.append('csrf_token', CSRF); fd.append('id_pengajuan', PENGAJUAN_ID);
         fd.append('action', 'mark_revision'); fd.append('scope', 'document');
         fd.append('id_dokumen', docId); fd.append('revision_note', note.trim());
-        fetch('api/dokumen_manage.php', { method: 'POST', body: fd })
+        fetch(API_BASE + '/dokumen_manage.php', { method: 'POST', body: fd })
             .then(r => r.json())
             .then(d => {
                 if (d.success) { alert(d.message); location.reload(); }
@@ -638,7 +639,7 @@ foreach ($docBundleV2['by_folder'] as $ft => $items) {
         const fd = new FormData();
         fd.append('csrf_token', CSRF); fd.append('id_pengajuan', PENGAJUAN_ID);
         fd.append('action', 'delete_document'); fd.append('id_dokumen', docId); fd.append('reason', reason);
-        fetch('api/dokumen_manage.php', { method: 'POST', body: fd })
+        fetch(API_BASE + '/dokumen_manage.php', { method: 'POST', body: fd })
             .then(r => r.json())
             .then(d => {
                 if (d.success) { alert(d.message); location.reload(); }
@@ -654,7 +655,7 @@ foreach ($docBundleV2['by_folder'] as $ft => $items) {
         const fd = new FormData();
         fd.append('csrf_token', CSRF); fd.append('id_pengajuan', PENGAJUAN_ID);
         fd.append('action', 'add_category'); fd.append('folder_type', folder.trim().toUpperCase()); fd.append('category_name', cat.trim());
-        fetch('api/dokumen_manage.php', { method: 'POST', body: fd })
+        fetch(API_BASE + '/dokumen_manage.php', { method: 'POST', body: fd })
             .then(r => r.json())
             .then(d => {
                 if (d.success) { alert(d.message); location.reload(); }
@@ -666,7 +667,7 @@ foreach ($docBundleV2['by_folder'] as $ft => $items) {
         document.getElementById('dmCompareModal').style.display = 'flex';
         const box = document.getElementById('dmCompareContent');
         box.innerHTML = 'Memuat riwayat versi...';
-        fetch(`api/dokumen_manage.php?action=get_versions&id_pengajuan=${PENGAJUAN_ID}&document_group_id=${encodeURIComponent(groupId)}`)
+        fetch(`${API_BASE}/dokumen_manage.php?action=get_versions&id_pengajuan=${PENGAJUAN_ID}&document_group_id=${encodeURIComponent(groupId)}`)
             .then(r => r.json())
             .then(d => {
                 if (!d.success || !d.versions || d.versions.length === 0) {
@@ -682,7 +683,7 @@ foreach ($docBundleV2['by_folder'] as $ft => $items) {
                             Upload: ${v.created_at} oleh ${v.uploaded_by_name || '-'}<br>
                             SHA256: <code>${(v.checksum_sha256 || '').slice(0,16)}…</code>
                         </div>
-                        <img src="api/dokumen_serve.php?id=${v.id_dokumen}" style="width:100%; max-height:360px; object-fit:contain; background:#0f172a; border-radius:6px;">
+                        <img src="${API_BASE}/dokumen_serve.php?id=${v.id_dokumen}" style="width:100%; max-height:360px; object-fit:contain; background:#0f172a; border-radius:6px;">
                     </div>`;
                 box.innerHTML = `<div class="dm-compare-grid">${renderCol(older, 'Versi Sebelumnya')}${renderCol(latest, 'Versi Terbaru')}</div>`;
             });
@@ -728,7 +729,7 @@ foreach ($docBundleV2['by_folder'] as $ft => $items) {
         fd.append('csrf_token', CSRF); fd.append('id_pengajuan', PENGAJUAN_ID);
         fd.append('action', 'save_ocr'); fd.append('id_dokumen', activeOcrDocId);
         fd.append('ocr_text', document.getElementById('dmOcrTextarea').value);
-        fetch('api/dokumen_manage.php', { method: 'POST', body: fd })
+        fetch(API_BASE + '/dokumen_manage.php', { method: 'POST', body: fd })
             .then(r => r.json())
             .then(d => {
                 document.getElementById('dmOcrStatus').textContent = d.message || 'Tersimpan.';
@@ -739,7 +740,7 @@ foreach ($docBundleV2['by_folder'] as $ft => $items) {
         document.getElementById('dmExcelModal').style.display = 'flex';
         const box = document.getElementById('dmExcelContent');
         box.innerHTML = 'Membaca file MASTER Excel...';
-        fetch(`api/dokumen_manage.php?action=preview_master_excel&id_pengajuan=${PENGAJUAN_ID}&id_dokumen=${docId}`)
+        fetch(`${API_BASE}/dokumen_manage.php?action=preview_master_excel&id_pengajuan=${PENGAJUAN_ID}&id_dokumen=${docId}`)
             .then(r => r.json())
             .then(d => {
                 if (!d.success) { box.innerHTML = `<p style="color:#dc2626;">${d.message}</p>`; return; }
