@@ -1,6 +1,9 @@
 <?php
 require_once __DIR__ . '/../includes/functions.php';
+require_once __DIR__ . '/../includes/schema_realtime_migrate.php';
 require_once __DIR__ . '/../helpers/PengajuanDocumentService.php';
+
+bankKreditEnsurePengajuanDocumentSchema($pdo);
 
 header('Content-Type: application/json; charset=utf-8');
 

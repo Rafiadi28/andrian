@@ -47,13 +47,14 @@ class PengajuanDocumentService
     public static function allowedMimeMap(): array
     {
         return [
-            'jpg' => ['image/jpeg'],
-            'jpeg' => ['image/jpeg'],
-            'png' => ['image/png'],
+            'jpg' => ['image/jpeg', 'image/pjpeg'],
+            'jpeg' => ['image/jpeg', 'image/pjpeg'],
+            'jfif' => ['image/jpeg', 'image/pjpeg'],
+            'png' => ['image/png', 'image/x-png'],
             'gif' => ['image/gif'],
             'webp' => ['image/webp'],
             'bmp' => ['image/bmp', 'image/x-ms-bmp'],
-            'pdf' => ['application/pdf'],
+            'pdf' => ['application/pdf', 'application/x-pdf'],
             'doc' => ['application/msword', 'application/octet-stream', 'application/CDFV2'],
             'docx' => [
                 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -70,12 +71,14 @@ class PengajuanDocumentService
                 'application/zip',
                 'application/octet-stream',
             ],
+            'txt' => ['text/plain'],
+            'rtf' => ['application/rtf', 'text/rtf', 'text/plain'],
         ];
     }
 
     public static function isImageExt(string $ext): bool
     {
-        return in_array(strtolower($ext), ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'], true);
+        return in_array(strtolower($ext), ['jpg', 'jpeg', 'jfif', 'png', 'gif', 'webp', 'bmp'], true);
     }
 
     public static function projectRoot(): string
@@ -91,7 +94,7 @@ class PengajuanDocumentService
         $root = self::projectRoot();
         $storageRoot = $root . '/storage';
         if (!is_dir($storageRoot)) {
-            @mkdir($storageRoot, 0750, true);
+            @mkdir($storageRoot, 0775, true);
         }
 
         $htaccessPath = $storageRoot . '/.htaccess';
@@ -108,13 +111,13 @@ class PengajuanDocumentService
 
         $pengajuanBase = $storageRoot . '/pengajuan/' . $idPengajuan;
         if (!is_dir($pengajuanBase)) {
-            @mkdir($pengajuanBase, 0750, true);
+            @mkdir($pengajuanBase, 0775, true);
         }
 
         foreach (array_keys(self::FOLDERS) as $folder) {
             $sub = $pengajuanBase . '/' . $folder;
             if (!is_dir($sub)) {
-                @mkdir($sub, 0750, true);
+                @mkdir($sub, 0775, true);
             }
         }
 
@@ -283,8 +286,11 @@ class PengajuanDocumentService
                 $detectedFolder = 'HASIL_PENGESAHAN';
                 continue;
             }
-            if (strpos($upper, 'MASTER') !== false) {
-                $detectedFolder = 'MASTER';
+            if ($upper === 'MASTER' || $upper === 'MASTER_EXCEL') {
+                $ext = strtolower(pathinfo($norm, PATHINFO_EXTENSION));
+                if (in_array($ext, ['xls', 'xlsx'], true)) {
+                    $detectedFolder = 'MASTER';
+                }
                 continue;
             }
             if (strpos($upper, 'PENDUKUNG') !== false) {
@@ -368,14 +374,18 @@ class PengajuanDocumentService
         $versionNumber = (int) ($options['version_number'] ?? 1);
         $storedFilename = sprintf('v%d_%s_%s.%s', $versionNumber, date('YmdHis'), bin2hex(random_bytes(8)), $ext);
         $storageRelPath = 'storage/pengajuan/' . $idPengajuan . '/' . $folderType . '/' . $storedFilename;
-        $destPath = self::projectRoot() . '/' . $storageRelPath;
+        $destDir = self::projectRoot() . '/storage/pengajuan/' . $idPengajuan . '/' . $folderType;
+        if (!is_dir($destDir)) {
+            return ['ok' => false, 'message' => "Folder penyimpanan gagal dibuat ($folderType). Periksa izin tulis folder storage/."];
+        }
+        $destPath = $destDir . '/' . $storedFilename;
 
         $moved = !empty($options['is_uploaded_tmp'])
             ? @move_uploaded_file($sourcePath, $destPath)
             : @copy($sourcePath, $destPath);
 
         if (!$moved || !is_file($destPath)) {
-            return ['ok' => false, 'message' => 'Gagal menyimpan file ke penyimpanan aman.'];
+            return ['ok' => false, 'message' => "Gagal menulis file ke $storageRelPath. Periksa permission folder storage/."];
         }
 
         @chmod($destPath, 0640);

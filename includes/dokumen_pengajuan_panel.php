@@ -438,13 +438,29 @@ foreach ($docBundleV2['by_folder'] as $ft => $items) {
     dmSyncCategoryDropdown('dmFolderFallback', 'dmFolderCatFallback');
     dmSyncCategoryDropdown('dmZipFallback', 'dmZipCatFallback');
 
-    function showStatus(msg, ok) {
+    function showStatus(msg, ok, details) {
         const el = document.getElementById('dmStatusMsg');
         if (!el) return;
         el.style.display = 'block';
         el.style.background = ok ? '#dcfce7' : '#fee2e2';
         el.style.color = ok ? '#166534' : '#991b1b';
-        el.textContent = msg;
+        el.innerHTML = '';
+        const titleDiv = document.createElement('div');
+        titleDiv.style.fontWeight = '700';
+        titleDiv.textContent = msg;
+        el.appendChild(titleDiv);
+        if (Array.isArray(details) && details.length > 0) {
+            const ul = document.createElement('ul');
+            ul.style.margin = '0.4rem 0 0 1.2rem';
+            ul.style.padding = '0';
+            ul.style.fontSize = '0.78rem';
+            details.forEach(item => {
+                const li = document.createElement('li');
+                li.textContent = item;
+                ul.appendChild(li);
+            });
+            el.appendChild(ul);
+        }
     }
 
     window.dmToggleUploadPanel = function(mode) {
@@ -492,7 +508,7 @@ foreach ($docBundleV2['by_folder'] as $ft => $items) {
             .then(r => r.json())
             .then(d => {
                 if (d.success) { location.reload(); }
-                else { showStatus(d.message || 'Gagal upload.', false); }
+                else { showStatus(d.message || 'Gagal upload.', false, d.failed || []); }
             }).catch(err => showStatus('Error: ' + err.message, false));
         return false;
     };
@@ -516,7 +532,7 @@ foreach ($docBundleV2['by_folder'] as $ft => $items) {
             .then(r => r.json())
             .then(d => {
                 if (d.success) { location.reload(); }
-                else { showStatus(d.message || 'Gagal upload folder.', false); }
+                else { showStatus(d.message || 'Gagal upload folder.', false, d.failed || []); }
             }).catch(err => showStatus('Error: ' + err.message, false));
         return false;
     };
@@ -534,7 +550,7 @@ foreach ($docBundleV2['by_folder'] as $ft => $items) {
             .then(r => r.json())
             .then(d => {
                 if (d.success) { alert(d.message); location.reload(); }
-                else { showStatus(d.message || 'Gagal ekstrak ZIP.', false); }
+                else { showStatus(d.message || 'Gagal ekstrak ZIP.', false, d.skipped || []); }
             }).catch(err => showStatus('Error: ' + err.message, false));
         return false;
     };
