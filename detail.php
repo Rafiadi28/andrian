@@ -724,6 +724,7 @@ $timeline = $stmt->fetchAll();
                                 </tr>
                                 <?php endif; ?>
                                 <?php endif; ?>
+                            </table>
                         </div>
                         <hr style="margin:0.75rem 0; border-top:1px dashed #ccc;">
                         <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -821,7 +822,6 @@ $timeline = $stmt->fetchAll();
                                     <?= formatRupiah($total_nilai_likuidasi) ?></div>
                             </div>
                         </div>
-                    </div>
                     </div>
                 <?php endif; ?>
 
@@ -1292,7 +1292,9 @@ $timeline = $stmt->fetchAll();
             </div>
         </div>
 
+        <div class="detail-doc-section" style="width:100%; max-width:100%; min-width:0; box-sizing:border-box;">
         <?php include __DIR__ . '/includes/dokumen_pengajuan_panel.php'; ?>
+        </div>
 
         <!-- ASSESSMENT KEPATUHAN SECTION -->
         <h3 style="margin-top: 2rem;">Hasil Assessment Kepatuhan</h3>
