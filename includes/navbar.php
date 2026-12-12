@@ -151,8 +151,8 @@ $isKepDocOpen      = in_array($navBaseFile, ['upload_dokumen.php', 'hasil_dokume
             <a href="<?= BASE_URL ?>/analis/import_excel.php" class="<?= $isNavActive('/analis/import_excel.php') ?>" title="Import Excel Analisis">
                 <?= $ico_doc ?> <span class="nav-text">Import Excel Analisis</span>
             </a>
-            <a href="<?= BASE_URL ?>/analis/upload_folder.php" class="<?= $isNavActive('/analis/upload_folder.php') ?>" title="ANALISA KREDIT">
-                <?= $ico_folder ?> <span class="nav-text">ANALISA KREDIT</span>
+            <a href="<?= BASE_URL ?>/analis/upload_folder.php" class="<?= $isNavActive('/analis/upload_folder.php') ?>" title="Analisa Kredit">
+                <?= $ico_folder ?> <span class="nav-text">Analisa Kredit</span>
             </a>
 
             <div class="nav-group-label">Monitoring &amp; Revisi</div>
