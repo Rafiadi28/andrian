@@ -32,7 +32,11 @@ foreach ($docBundleV2['by_folder'] as $ft => $items) {
 .dm-tab.active { background:#0f172a; color:#fff; border-color:#0f172a; }
 .dm-tab .dm-cnt { background:rgba(148,163,184,.25); padding:0.1rem 0.4rem; border-radius:999px; font-size:0.72rem; }
 .dm-tab.active .dm-cnt { background:rgba(255,255,255,.22); }
-.dm-upload-box { background:#f8fafc; border:1px dashed #94a3b8; border-radius:10px; padding:1rem; margin-bottom:1rem; }
+.dm-upload-box { background:#f8fafc; border:1px dashed #94a3b8; border-radius:10px; padding:1.1rem 1.25rem; margin-bottom:1.1rem; }
+.dm-upload-box label { font-size:0.78rem; font-weight:600; color:#334155; display:block; margin-bottom:0.3rem; }
+.dm-upload-box select, .dm-upload-box input[type="text"], .dm-upload-box input[type="file"] { width:100%; padding:0.45rem 0.65rem; border:1px solid #cbd5e1; border-radius:7px; background:#fff; font-size:0.84rem; box-sizing:border-box; }
+.dm-upload-2col { display:grid; grid-template-columns:1fr 1fr; gap:0.75rem; margin-bottom:0.75rem; }
+@media (max-width: 768px) { .dm-upload-2col { grid-template-columns:1fr; } }
 .dm-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(235px, 1fr)); gap:0.9rem; }
 .dm-card { border:1px solid #e2e8f0; border-radius:10px; overflow:hidden; background:#fff; display:flex; flex-direction:column; transition:box-shadow .15s; }
 .dm-card:hover { box-shadow:0 4px 12px rgba(15,23,42,.08); }
@@ -130,7 +134,7 @@ foreach ($docBundleV2['by_folder'] as $ft => $items) {
                     </select>
                 </div>
             </div>
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.65rem; margin-bottom:0.65rem;">
+            <div class="dm-upload-2col">
                 <div>
                     <label style="font-size:0.78rem; font-weight:600; display:block;">Pilih File (Multi-file, Maks 15MB/file)</label>
                     <input type="file" id="dmUpFiles" name="files[]" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.bmp,.pdf,.doc,.docx,.xls,.xlsx" style="width:100%;">

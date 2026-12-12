@@ -15,7 +15,6 @@ if (!in_array($role, ['analis', 'Superadmin'], true)) {
 
 $userId = (int) ($_SESSION['user_id'] ?? 0);
 
-// Ambil daftar pengajuan yang dapat diakses user
 if ($role === 'Superadmin') {
     $stmtList = $pdo->query("
         SELECT id_pengajuan, nama_debitur, nik, jumlah_kredit, status_pengajuan, tanggal_pengajuan
@@ -54,74 +53,135 @@ if ($selectedId > 0) {
     }
 }
 
-$page_title = 'Upload Folder & Dokumen';
+$page_title = 'Upload Folder & Dokumen Pendukung';
 $page_subtitle = 'Unggah satu folder foto, arsip ZIP, atau dokumen per kategori terpisah dari MASTER Excel';
+$page_actions = $data
+    ? '<a href="../detail.php?id=' . (int) $data['id_pengajuan'] . '" class="btn btn-secondary btn-sm">Lihat Detail Pengajuan #' . (int) $data['id_pengajuan'] . ' &rarr;</a>'
+    : '';
 ?>
 <!DOCTYPE html>
 <html lang="id">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Upload Folder &amp; Dokumen - Bank Wonosobo</title>
+    <title><?= htmlspecialchars($page_title) ?> - Bank Wonosobo</title>
     <link rel="stylesheet" href="../assets/style.css">
     <script>window.__CSRF_TOKEN__ = <?= json_encode(generateCsrfToken(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
+    <style>
+        .uf-wrap { max-width: 1220px; margin: 0 auto; }
+        .uf-selector-card {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 12px;
+            padding: 1.25rem 1.5rem;
+            margin-bottom: 1.25rem;
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+        }
+        .uf-selector-row {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            gap: 1rem;
+            align-items: end;
+        }
+        @media (max-width: 768px) {
+            .uf-selector-row { grid-template-columns: 1fr; }
+        }
+        .uf-select {
+            width: 100%;
+            padding: 0.62rem 0.85rem;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            font-size: 0.9rem;
+            background: #f8fafc;
+            color: #0f172a;
+        }
+        .uf-guide-strip {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.45rem;
+            margin-top: 0.9rem;
+            padding-top: 0.85rem;
+            border-top: 1px solid #f1f5f9;
+            align-items: center;
+        }
+        .uf-chip {
+            font-size: 0.74rem;
+            font-weight: 600;
+            padding: 0.25rem 0.55rem;
+            border-radius: 6px;
+            background: #f1f5f9;
+            color: #334155;
+            border: 1px solid #e2e8f0;
+        }
+    </style>
 </head>
 <body>
     <?php include __DIR__ . '/../includes/navbar.php'; ?>
 
-    <div class="main-content">
-        <div class="card" style="padding:1.25rem; margin-bottom:1rem;">
-            <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-end; gap:1rem;">
-                <div style="flex:1; min-width:260px;">
-                    <label for="select_pengajuan_folder" style="display:block; font-weight:700; font-size:0.88rem; margin-bottom:0.4rem; color:#0f172a;">
-                        Pilih Pengajuan Kredit (ID Unik)
-                    </label>
-                    <select id="select_pengajuan_folder" class="form-control" style="width:100%; padding:0.55rem; border:1px solid #cbd5e1; border-radius:8px;"
-                            onchange="if(this.value){ window.location.href='upload_folder.php?id=' + encodeURIComponent(this.value); }">
-                        <?php if (empty($pengajuanList)): ?>
-                            <option value="">-- Belum ada data pengajuan --</option>
-                        <?php else: ?>
-                            <?php foreach ($pengajuanList as $p): ?>
-                                <option value="<?= (int) $p['id_pengajuan'] ?>" <?= ((int) $p['id_pengajuan'] === $selectedId) ? 'selected' : '' ?>>
-                                    #<?= (int) $p['id_pengajuan'] ?> — <?= htmlspecialchars($p['nama_debitur'] ?? '-') ?>
-                                    (<?= formatRupiah($p['jumlah_kredit'] ?? 0) ?> | <?= strtoupper((string) ($p['status_pengajuan'] ?? 'draft')) ?>)
-                                </option>
-                            <?php endforeach; ?>
-                        <?php endif; ?>
-                    </select>
-                </div>
-                <?php if ($data): ?>
+    <div class="container">
+        <?php include __DIR__ . '/../includes/page_header.inc.php'; ?>
+
+        <div class="uf-wrap">
+            <div class="uf-selector-card">
+                <div class="uf-selector-row">
                     <div>
-                        <a href="../detail.php?id=<?= (int) $data['id_pengajuan'] ?>" class="btn btn-secondary btn-sm">
-                            Lihat Detail Lengkap Pengajuan #<?= (int) $data['id_pengajuan'] ?> &rarr;
-                        </a>
+                        <label for="select_pengajuan_folder" style="display:block; font-weight:700; font-size:0.86rem; margin-bottom:0.45rem; color:#1e293b;">
+                            Pilih Pengajuan Kredit (ID Unik)
+                        </label>
+                        <select id="select_pengajuan_folder" class="uf-select"
+                                onchange="if(this.value){ window.location.href='upload_folder.php?id=' + encodeURIComponent(this.value); }">
+                            <?php if (empty($pengajuanList)): ?>
+                                <option value="">-- Belum ada data pengajuan --</option>
+                            <?php else: ?>
+                                <?php foreach ($pengajuanList as $p): ?>
+                                    <option value="<?= (int) $p['id_pengajuan'] ?>" <?= ((int) $p['id_pengajuan'] === $selectedId) ? 'selected' : '' ?>>
+                                        #<?= (int) $p['id_pengajuan'] ?> — <?= htmlspecialchars($p['nama_debitur'] ?? '-') ?>
+                                        (<?= formatRupiah($p['jumlah_kredit'] ?? 0) ?> | <?= htmlspecialchars(getStatusLabel($p['status_pengajuan'] ?? 'draft')) ?>)
+                                    </option>
+                                <?php endforeach; ?>
+                            <?php endif; ?>
+                        </select>
+                    </div>
+                    <?php if ($data): ?>
+                    <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+                        <span class="badge <?= $can_edit ? 'badge-success' : 'badge-warning' ?>" style="padding:0.55rem 0.85rem; font-size:0.8rem;">
+                            Status: <?= htmlspecialchars(getStatusLabel($data['status_pengajuan'] ?? 'draft')) ?>
+                        </span>
+                    </div>
+                    <?php endif; ?>
+                </div>
+
+                <div class="uf-guide-strip">
+                    <span style="font-size:0.76rem; font-weight:700; color:#475569;">Struktur 6 Folder Wajib:</span>
+                    <?php foreach (PengajuanDocumentService::FOLDERS as $fKey => $fLabel): ?>
+                        <span class="uf-chip" title="<?= htmlspecialchars($fLabel) ?>"><?= htmlspecialchars($fKey) ?></span>
+                    <?php endforeach; ?>
+                </div>
+
+                <?php if ($data && !$can_edit): ?>
+                    <div class="alert alert-warning" style="margin-top:0.85rem; margin-bottom:0;">
+                        Pengajuan <strong>#<?= (int) $data['id_pengajuan'] ?></strong> berstatus <strong><?= htmlspecialchars(getStatusLabel($data['status_pengajuan'] ?? '')) ?></strong> sehingga mode upload/edit terkunci (hanya lihat/unduh). Pilih pengajuan berstatus <em>Draft</em> atau <em>Perlu Revisi</em> untuk mengunggah folder.
                     </div>
                 <?php endif; ?>
             </div>
 
-            <?php if ($data && !$can_edit): ?>
-                <div class="alert alert-warning" style="margin-top:0.85rem; margin-bottom:0;">
-                    Pengajuan <strong>#<?= (int) $data['id_pengajuan'] ?></strong> berstatus <strong><?= htmlspecialchars(getStatusLabel($data['status_pengajuan'] ?? '')) ?></strong> sehingga mode upload/edit terkunci (hanya lihat/unduh). Pilih pengajuan berstatus <em>Draft</em> atau <em>Perlu Revisi</em> untuk mengunggah folder.
+            <?php if ($data): ?>
+                <?php include __DIR__ . '/../includes/dokumen_pengajuan_panel.php'; ?>
+                <?php if ($can_edit): ?>
+                <script>
+                    document.addEventListener('DOMContentLoaded', function() {
+                        if (typeof dmToggleUploadPanel === 'function') {
+                            dmToggleUploadPanel('folder');
+                        }
+                    });
+                </script>
+                <?php endif; ?>
+            <?php else: ?>
+                <div class="card" style="padding:2.5rem; text-align:center; color:#64748b;">
+                    Silakan buat pengajuan kredit terlebih dahulu sebelum mengunggah folder foto &amp; dokumen.
                 </div>
             <?php endif; ?>
         </div>
-
-        <?php if ($data): ?>
-            <?php include __DIR__ . '/../includes/dokumen_pengajuan_panel.php'; ?>
-            <?php if ($can_edit): ?>
-            <script>
-                document.addEventListener('DOMContentLoaded', function() {
-                    if (typeof dmToggleUploadPanel === 'function') {
-                        dmToggleUploadPanel('folder');
-                    }
-                });
-            </script>
-            <?php endif; ?>
-        <?php else: ?>
-            <div class="card" style="padding:2rem; text-align:center; color:#64748b;">
-                Silakan buat pengajuan kredit terlebih dahulu sebelum mengunggah folder foto &amp; dokumen.
-            </div>
-        <?php endif; ?>
     </div>
 </body>
 </html>
