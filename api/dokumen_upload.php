@@ -149,7 +149,7 @@ try {
             $mappedCat = $categoryName;
         }
 
-        $storeRes = PengajuanDocumentService::storeFile(
+        $storeRes = PengajuanDocumentService::storeOrVersionFile(
             $pdo,
             $idPengajuan,
             $tmpPath,

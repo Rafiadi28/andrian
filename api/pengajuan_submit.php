@@ -50,8 +50,20 @@ if ($action === 'kirim_ulang') {
         exit;
     }
 
+    $kelengkapan = checkKelengkapanPengajuanUntukKirim($pdo, $idPengajuan);
+    if (!$kelengkapan['ready']) {
+        $_SESSION['flash_submit_error'] = 'Dokumen wajib belum lengkap sebelum kirim ulang: ' . implode(' ', $kelengkapan['missing']);
+        header('Location: ' . BASE_URL . '/analis/upload_folder.php?id=' . $idPengajuan);
+        exit;
+    }
+
     $res = processApproval($pdo, $idPengajuan, 'analis', $userId, 'kirim_ulang', $catatan !== '' ? $catatan : 'Revisi telah dikerjakan dan dikirim ulang.');
     if ($res['success']) {
+        $masterVer = !empty($kelengkapan['master_doc']) ? (int) $kelengkapan['master_doc']['version_number'] : null;
+        try {
+            $pdo->prepare("UPDATE pengajuan_kredit SET submitted_at = NOW(), submitted_by = ?, master_version_checked = COALESCE(?, master_version_checked) WHERE id_pengajuan = ?")
+                ->execute([$userId, $masterVer, $idPengajuan]);
+        } catch (Throwable $e) {}
         $_SESSION['flash_submit_success'] = $res['message'];
     } else {
         $_SESSION['flash_submit_error'] = $res['message'];

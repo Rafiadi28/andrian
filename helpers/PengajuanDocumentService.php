@@ -569,6 +569,114 @@ class PengajuanDocumentService
     }
 
     /**
+     * Simpan file baru atau buat versi baru otomatis jika dokumen sejenis sudah ada (tanpa menimpa versi lama).
+     * Untuk folder MASTER, versi baru dibuat terhadap MASTER terakhir; untuk folder lain, dicocokkan per folder_type + original_filename.
+     */
+    public static function storeOrVersionFile(
+        PDO $pdo,
+        int $idPengajuan,
+        string $sourcePath,
+        string $originalFilename,
+        int $fileSize,
+        string $folderType,
+        string $categoryName,
+        int $userId,
+        string $userRole,
+        array $options = []
+    ): array {
+        $cleanOriginal = basename(str_replace('\\', '/', $originalFilename));
+        if ($folderType === 'MASTER') {
+            $stmt = $pdo->prepare("
+                SELECT * FROM pengajuan_dokumen
+                WHERE id_pengajuan = ? AND folder_type = 'MASTER' AND is_latest = 1 AND is_deleted = 0
+                ORDER BY version_number DESC, id_dokumen DESC
+                LIMIT 1
+            ");
+            $stmt->execute([$idPengajuan]);
+        } else {
+            $stmt = $pdo->prepare("
+                SELECT * FROM pengajuan_dokumen
+                WHERE id_pengajuan = ? AND folder_type = ? AND original_filename = ? AND is_latest = 1 AND is_deleted = 0
+                ORDER BY version_number DESC, id_dokumen DESC
+                LIMIT 1
+            ");
+            $stmt->execute([$idPengajuan, $folderType, mb_substr($cleanOriginal, 0, 250)]);
+        }
+
+        $prev = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($prev) {
+            $incomingHash = @hash_file('sha256', $sourcePath) ?: '';
+            if ($incomingHash !== '' && hash_equals((string) $prev['checksum_sha256'], $incomingHash)) {
+                return [
+                    'ok' => true,
+                    'skipped_identical' => true,
+                    'id_dokumen' => (int) $prev['id_dokumen'],
+                    'document_group_id' => (string) $prev['document_group_id'],
+                    'version_number' => (int) $prev['version_number'],
+                    'checksum' => $incomingHash,
+                    'original_filename' => (string) $prev['original_filename'],
+                    'folder_type' => $folderType,
+                    'category_name' => (string) $prev['category_name'],
+                ];
+            }
+
+            $nextVersion = ((int) $prev['version_number']) + 1;
+            $wasRevision = (($prev['revision_status'] ?? '') === 'NEED_REVISION');
+
+            $pdo->prepare("UPDATE pengajuan_dokumen SET is_latest = 0 WHERE id_dokumen = ?")
+                ->execute([(int) $prev['id_dokumen']]);
+
+            $verOptions = array_merge($options, [
+                'document_group_id' => (string) $prev['document_group_id'],
+                'version_number' => $nextVersion,
+                'revision_status' => $wasRevision ? 'FIXED' : 'NONE',
+                'audit_action' => $wasRevision ? 'FIX_REVISION' : 'REPLACE_VERSION',
+                'audit_detail' => sprintf(
+                    '%s [%s] "%s" dari v%d ke v%d (arsip v%d tetap disimpan)',
+                    $wasRevision ? 'Upload revisi' : 'Upload versi baru',
+                    $folderType,
+                    $cleanOriginal,
+                    (int) $prev['version_number'],
+                    $nextVersion,
+                    (int) $prev['version_number']
+                ),
+            ]);
+
+            $res = self::storeFile(
+                $pdo,
+                $idPengajuan,
+                $sourcePath,
+                $originalFilename,
+                $fileSize,
+                $folderType,
+                $categoryName,
+                $userId,
+                $userRole,
+                $verOptions
+            );
+
+            if (!$res['ok']) {
+                $pdo->prepare("UPDATE pengajuan_dokumen SET is_latest = 1 WHERE id_dokumen = ?")
+                    ->execute([(int) $prev['id_dokumen']]);
+            }
+            return $res;
+        }
+
+        return self::storeFile(
+            $pdo,
+            $idPengajuan,
+            $sourcePath,
+            $originalFilename,
+            $fileSize,
+            $folderType,
+            $categoryName,
+            $userId,
+            $userRole,
+            $options
+        );
+    }
+
+    /**
      * Ekstrak arsip ZIP secara aman dengan proteksi ZIP Slip, symlink, ekstensi berbahaya, & zip bomb.
      */
     public static function extractAndImportZip(
