@@ -273,6 +273,7 @@ $timeline = $stmt->fetchAll();
                     </div>
                 </div>
             </div>
+            <div style="display:none;" data-hidden-sections="legacy-detail">
             <hr style="margin: 1.5rem 0; border: 0; border-top: 1px solid #E5E7EB;">
 
             <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.5rem; margin-bottom: 2rem;">
@@ -1287,6 +1288,7 @@ $timeline = $stmt->fetchAll();
                     </div>
                     <?php endif; ?>
                 </div>
+            </div>
             </div>
         </div>
 
