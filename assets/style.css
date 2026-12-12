@@ -320,6 +320,7 @@ h6 {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    max-width: min(420px, 40vw);
 }
 
 .topbar-right {
@@ -428,11 +429,12 @@ h6 {
     margin-left: var(--sidebar-width);
     padding: 2.5rem;
     padding-top: calc(var(--header-height) + 2rem);
-    width: auto;
-    max-width: 1600px;
-    /* Increased max-width */
+    width: calc(100% - var(--sidebar-width));
+    max-width: none;
+    min-width: 0;
     min-height: 100vh;
-    transition: margin-left 0.3s ease;
+    box-sizing: border-box;
+    transition: margin-left 0.3s ease, width 0.3s ease;
 }
 
 /* Page & Dashboard Header */
@@ -445,15 +447,19 @@ h6 {
     box-shadow: var(--shadow-sm);
     border: 1px solid #E2E8F0;
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: space-between;
     gap: 1rem;
     flex-wrap: wrap;
+    max-width: 100%;
+    min-width: 0;
 }
 
 .page-header-text,
 .dashboard-header > :first-child {
+    flex: 1 1 16rem;
     min-width: 0;
+    max-width: 100%;
 }
 
 .page-header h1,
@@ -462,19 +468,24 @@ h6 {
     margin-bottom: 0.25rem;
     color: var(--text-main);
     font-weight: 700;
+    overflow-wrap: anywhere;
+    word-break: break-word;
 }
 
 .page-header .text-muted,
 .dashboard-header .text-muted {
     font-size: 0.9rem;
     margin: 0;
+    overflow-wrap: anywhere;
+    word-break: break-word;
 }
 
 .page-header-actions {
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    flex-shrink: 0;
+    flex-wrap: wrap;
+    flex: 0 1 auto;
 }
 
 
@@ -489,6 +500,8 @@ h6 {
     box-shadow: var(--shadow-sm);
     border: 1px solid #E2E8F0;
     margin-bottom: 1.5rem;
+    max-width: 100%;
+    min-width: 0;
 }
 
 /* Stats Grid */
@@ -3039,6 +3052,8 @@ body {
 .container {
     padding: 1.75rem 2rem;
     padding-top: calc(var(--header-height) + 1.5rem);
+    width: calc(100% - var(--sidebar-width));
+    max-width: none;
 }
 
 .page-header,
@@ -3049,6 +3064,7 @@ body {
     padding: 1.25rem 1.5rem;
     margin-bottom: 1.5rem;
     box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+    max-width: 100%;
 }
 
 .page-header h1,
@@ -3264,6 +3280,7 @@ td {
 
     .container {
         margin-left: 0 !important;
+        width: 100% !important;
         padding: 1rem;
         padding-top: calc(var(--header-height) + 1rem);
     }

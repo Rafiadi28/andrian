@@ -194,10 +194,10 @@ $timeline = $stmt->fetchAll();
             );
             $usahaDetailEval = hitungAnalisisUsahaDanRepayment($data, $pdo);
             ?>
-            <div style="display: flex; justify-content: space-between; flex-wrap: wrap; gap: 1.5rem; align-items: flex-start;">
-                <div style="flex: 1 1 min-content; min-width: 250px;">
-                    <h2><?= htmlspecialchars($data['nama_debitur']) ?></h2>
-                    <p class="text-muted">
+            <div style="display: flex; justify-content: space-between; flex-wrap: wrap; gap: 1.5rem; align-items: flex-start; min-width: 0;">
+                <div style="flex: 1 1 280px; min-width: 0;">
+                    <h2 style="overflow-wrap:anywhere; word-break:break-word;"><?= htmlspecialchars($data['nama_debitur']) ?></h2>
+                    <p class="text-muted" style="overflow-wrap:anywhere; word-break:break-word;">
                         ID Nasabah: <?= htmlspecialchars(!empty($data['id_nasabah']) ? $data['id_nasabah'] : '-') ?> |
                         CIF: <strong><?= $cifDisplay !== '' ? htmlspecialchars($cifDisplay) : '-' ?></strong>
                         <?php if ($cifDisplay === ''): ?>
@@ -217,7 +217,7 @@ $timeline = $stmt->fetchAll();
                     <?= (!empty($data['profil_risiko'])) ? ' | Profil Risiko: <strong>' . htmlspecialchars($data['profil_risiko']) . '</strong>' : '' ?>
                     <?= (!empty($data['nib'])) ? " | NIB: " . htmlspecialchars($data['nib']) : '' ?></p>
                 </div>
-                <div style="text-align: right; flex: 1 1 min-content; min-width: 250px; display: flex; flex-direction: column; align-items: flex-end;">
+                <div style="text-align: right; flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; align-items: flex-end;">
                     <h2 class="text-primary" style="margin-bottom: 0.5rem;"><?= formatRupiah($data['jumlah_kredit']) ?></h2>
                     <div style="display:flex; gap:0.5rem; align-items:center; justify-content:flex-end; flex-wrap: wrap;">
                         <span class="badge <?= htmlspecialchars($statusDetailInfo['badge']) ?>"><?= htmlspecialchars($statusDetailInfo['label']) ?></span>

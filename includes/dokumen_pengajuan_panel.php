@@ -25,8 +25,12 @@ foreach ($docBundleV2['by_folder'] as $ft => $items) {
 }
 ?>
 <style>
-.dm-panel { border: 1px solid #cbd5e1; border-radius: 12px; background: #fff; padding: 1.25rem; margin-top: 1.5rem; box-shadow: 0 2px 8px rgba(15,23,42,.04); }
-.dm-header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:0.75rem; border-bottom:1px solid #e2e8f0; padding-bottom:0.85rem; margin-bottom:1rem; }
+.dm-panel { border: 1px solid #cbd5e1; border-radius: 12px; background: #fff; padding: 1.25rem; margin-top: 1.5rem; box-shadow: 0 2px 8px rgba(15,23,42,.04); max-width: 100%; min-width: 0; overflow-x: auto; box-sizing: border-box; }
+.dm-header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-start; gap:0.75rem; border-bottom:1px solid #e2e8f0; padding-bottom:0.85rem; margin-bottom:1rem; min-width: 0; }
+.dm-header-text { flex: 1 1 16rem; min-width: 0; }
+.dm-header-text h3 { margin:0; font-size:1.05rem; color:#0f172a; overflow-wrap:anywhere; word-break:break-word; line-height:1.35; }
+.dm-header-actions { display:flex; flex-wrap:wrap; gap:0.4rem; flex: 1 1 14rem; justify-content:flex-end; }
+.dm-id-badge { display:inline-block; margin-left:0.35rem; padding:0.1rem 0.5rem; border-radius:999px; background:#e2e8f0; color:#0f172a; font-size:0.78rem; font-weight:700; vertical-align:middle; }
 .dm-tabs { display:flex; flex-wrap:wrap; gap:0.4rem; margin-bottom:1rem; }
 .dm-tab { padding:0.45rem 0.85rem; border-radius:8px; border:1px solid #cbd5e1; background:#f8fafc; color:#334155; font-size:0.8rem; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:0.4rem; }
 .dm-tab.active { background:#0f172a; color:#fff; border-color:#0f172a; }
@@ -71,11 +75,11 @@ foreach ($docBundleV2['by_folder'] as $ft => $items) {
 
 <div class="dm-panel" id="dokumen-pengajuan-v2">
     <div class="dm-header">
-        <div>
-            <h3 style="margin:0; font-size:1.05rem; color:#0f172a;">📁 Repositori Folder Foto &amp; Dokumen Pengajuan (ID #<?= $docPengajuanId ?>)</h3>
+        <div class="dm-header-text">
+            <h3>Folder Foto &amp; Dokumen Pengajuan <span class="dm-id-badge">ID #<?= $docPengajuanId ?></span></h3>
             <small style="color:#64748b;">Penyimpanan non-public terpisah dari MASTER Excel • Versioning aktif • Checksum SHA-256 • Audit Trail</small>
         </div>
-        <div style="display:flex; flex-wrap:wrap; gap:0.4rem;">
+        <div class="dm-header-actions">
             <?php if ($docCanEdit): ?>
                 <button type="button" class="dm-btn dm-btn-green" onclick="dmToggleUploadPanel('category')">+ Upload per Kategori</button>
                 <button type="button" class="dm-btn dm-btn-blue" onclick="dmToggleUploadPanel('folder')">📂 Upload 1 Folder</button>
