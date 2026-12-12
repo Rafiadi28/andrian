@@ -945,32 +945,36 @@ class PengajuanDocumentService
             return ['ok' => false, 'message' => 'File MASTER Excel tidak ditemukan.'];
         }
         $ext = strtolower(pathinfo($absPath, PATHINFO_EXTENSION));
+        if (!in_array($ext, ['xlsx', 'xls'], true)) {
+            return ['ok' => false, 'message' => 'Format bukan Excel (.xlsx/.xls).'];
+        }
         try {
+            require_once __DIR__ . '/SimpleXlsxReader.php';
+            $reader = SimpleXlsxReader::openSpreadsheet($absPath);
             $sheetsData = [];
-            if ($ext === 'xlsx') {
-                require_once __DIR__ . '/SimpleXlsxReader.php';
-                $reader = new SimpleXlsxReader($absPath);
-                foreach ($reader->getSheetNames() as $idx => $name) {
-                    $rows = $reader->readSheet($idx);
-                    $sheetsData[] = [
-                        'name' => $name,
-                        'total_rows' => count($rows),
-                        'rows' => array_slice($rows, 0, $maxRowsPerSheet),
-                    ];
+            foreach ($reader->getSheetNames() as $name) {
+                $rawRows = $reader->readSheetRaw($name);
+                $totalRows = count($rawRows);
+                $sliced = array_slice($rawRows, 0, $maxRowsPerSheet, true);
+                $maxCol = 0;
+                foreach ($sliced as $r) {
+                    if (is_array($r) && !empty($r)) {
+                        $maxCol = max($maxCol, (int) max(array_keys($r)));
+                    }
                 }
-            } elseif ($ext === 'xls') {
-                require_once __DIR__ . '/SimpleXlsReader.php';
-                $reader = new SimpleXlsReader($absPath);
-                foreach ($reader->getSheetNames() as $idx => $name) {
-                    $rows = $reader->readSheet($idx);
-                    $sheetsData[] = [
-                        'name' => $name,
-                        'total_rows' => count($rows),
-                        'rows' => array_slice($rows, 0, $maxRowsPerSheet),
-                    ];
+                $denseRows = [];
+                foreach ($sliced as $r) {
+                    $rowArr = [];
+                    for ($c = 1; $c <= $maxCol; $c++) {
+                        $rowArr[] = $r[$c] ?? '';
+                    }
+                    $denseRows[] = $rowArr;
                 }
-            } else {
-                return ['ok' => false, 'message' => 'Format bukan Excel (.xlsx/.xls).'];
+                $sheetsData[] = [
+                    'name' => $name,
+                    'total_rows' => $totalRows,
+                    'rows' => $denseRows,
+                ];
             }
             return ['ok' => true, 'sheets' => $sheetsData];
         } catch (Throwable $e) {
