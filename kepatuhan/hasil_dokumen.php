@@ -241,12 +241,12 @@ include __DIR__ . '/../includes/navbar.php';
                 </div>
                 <div class="doc-actions">
                     <a href="../assets/uploads/kepatuhan/<?= htmlspecialchars($doc['nama_file']) ?>"
-                       target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">
-                        👁️ Lihat
-                    </a>
-                    <a href="../assets/uploads/kepatuhan/<?= htmlspecialchars($doc['nama_file']) ?>"
                        target="_blank" class="btn btn-primary btn-sm" download>
                         ⬇️ Unduh
+                    </a>
+                    <a href="../assets/uploads/kepatuhan/<?= htmlspecialchars($doc['nama_file']) ?>"
+                       target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">
+                        👁️ Lihat
                     </a>
                     <?php if ($current_role === 'kepatuhan' && (int)$doc['id_user'] === (int)$_SESSION['user_id']): ?>
                     <?php $csrf_del = generateCsrfToken(); ?>
