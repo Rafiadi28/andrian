@@ -1280,6 +1280,111 @@ function normalizeSistemAngsuran(?string $raw, string $jenisPinjaman = '', strin
 }
 
 /**
+ * Sinkronkan sistem angsuran ke CATATAN KOMITE pada MASTER Excel (cetak, detail, form).
+ * Jika Excel menyatakan FLAT/TEMPO/ANUITAS, DB dan angsuran dihitung ulang agar sama dengan hasil cetak.
+ */
+function sinkronkanSistemAngsuranDariMasterExcel(PDO $pdo, array &$data): string
+{
+    $id = (int) ($data['id_pengajuan'] ?? 0);
+    $jenis = (string) ($data['jenis_pinjaman'] ?? '');
+    $tujuan = (string) ($data['tujuan_kredit'] ?? '');
+    $current = normalizeSistemAngsuran($data['sistem_angsuran'] ?? '', $jenis, $tujuan);
+
+    $detected = ['sistem' => '', 'angsuran' => 0.0, 'sumber' => ''];
+    if ($id > 0) {
+        try {
+            require_once __DIR__ . '/PengajuanDocumentService.php';
+            require_once __DIR__ . '/AnalisisKreditImporter.php';
+            $stmt = $pdo->prepare("
+                SELECT storage_rel_path
+                FROM pengajuan_dokumen
+                WHERE id_pengajuan = ? AND folder_type = 'MASTER' AND is_latest = 1 AND is_deleted = 0
+                ORDER BY version_number DESC, id_dokumen DESC
+                LIMIT 1
+            ");
+            $stmt->execute([$id]);
+            $rel = (string) ($stmt->fetchColumn() ?: '');
+            if ($rel !== '') {
+                $abs = PengajuanDocumentService::resolveStorageAbsPath($rel);
+                if (is_file($abs)) {
+                    $detected = AnalisisKreditImporter::detectKomiteSistemFromFile($abs);
+                }
+            }
+        } catch (Throwable $e) {
+            // biarkan fallback DB / inferensi angsuran
+        }
+    }
+
+    $fromKomite = !empty($detected['sistem'])
+        && !empty($detected['sumber'])
+        && strpos((string) $detected['sumber'], 'JENIS PINJAMAN') === false;
+    $sistem = $fromKomite
+        ? normalizeSistemAngsuran((string) $detected['sistem'], $jenis, $tujuan)
+        : $current;
+
+    $plafon = (float) ($data['jumlah_kredit'] ?? 0);
+    $bunga = (float) ($data['suku_bunga'] ?? 0);
+    $tenor = max(1, (int) ($data['jangka_waktu'] ?? 12));
+    $tempo = max(1, (int) ($data['jangka_tempo'] ?? 1));
+    $grace = (int) ($data['grace_period'] ?? 0);
+    $angsuranStored = (float) ($data['angsuran_diajukan'] ?? 0);
+
+    if (!$fromKomite && $plafon > 0 && $angsuranStored > 0) {
+        $flatAmt = (float) (hitungAngsuranKredit($plafon, $bunga, $tenor, 'FLAT', $tempo, $grace)['angsuran_bulanan'] ?? 0);
+        $anuAmt = (float) (hitungAngsuranKredit($plafon, $bunga, $tenor, 'ANUITAS', $tempo, $grace)['angsuran_bulanan'] ?? 0);
+        if ($flatAmt > 0 && $anuAmt > 0 && abs($flatAmt - $anuAmt) > 1) {
+            $dFlat = abs($flatAmt - $angsuranStored);
+            $dAnu = abs($anuAmt - $angsuranStored);
+            if ($dFlat < $dAnu && ($dFlat / max($angsuranStored, 1.0)) <= 0.04) {
+                $sistem = 'FLAT';
+            }
+        }
+    }
+
+    $calc = hitungAngsuranKredit($plafon, $bunga, $tenor, $sistem, $tempo, $grace);
+    $angsuranBaru = (float) ($detected['angsuran'] ?? 0);
+    if ($angsuranBaru <= 0) {
+        $angsuranBaru = (float) ($calc['angsuran_bulanan'] ?? 0);
+    }
+
+    $needAngsuranFix = false;
+    if ($sistem !== 'ANUITAS' && $plafon > 0 && $angsuranStored > 0) {
+        $anuAmt = (float) (hitungAngsuranKredit($plafon, $bunga, $tenor, 'ANUITAS', $tempo, $grace)['angsuran_bulanan'] ?? 0);
+        $skemaAmt = (float) ($calc['angsuran_bulanan'] ?? 0);
+        if ($anuAmt > 0 && abs($angsuranStored - $anuAmt) <= abs($angsuranStored - $skemaAmt)) {
+            $needAngsuranFix = true;
+        }
+    }
+    if ($angsuranStored <= 0 && $angsuranBaru > 0) {
+        $needAngsuranFix = true;
+    }
+    if ($fromKomite && (float) ($detected['angsuran'] ?? 0) > 0) {
+        $needAngsuranFix = true;
+        $angsuranBaru = (float) $detected['angsuran'];
+    }
+    if ($sistem !== $current && $angsuranBaru > 0) {
+        $needAngsuranFix = true;
+    }
+
+    $data['sistem_angsuran'] = $sistem;
+    if ($needAngsuranFix) {
+        $data['angsuran_diajukan'] = $angsuranBaru;
+    }
+
+    $angsuranFinal = (float) ($data['angsuran_diajukan'] ?? $angsuranStored);
+    if ($id > 0 && ($sistem !== $current || abs($angsuranFinal - $angsuranStored) > 0.5)) {
+        try {
+            $upd = $pdo->prepare("UPDATE pengajuan_kredit SET sistem_angsuran = ?, angsuran_diajukan = ? WHERE id_pengajuan = ?");
+            $upd->execute([$sistem, $angsuranFinal, $id]);
+        } catch (Throwable $e) {
+            // tampilan tetap memakai nilai yang sudah disinkronkan di $data
+        }
+    }
+
+    return $sistem;
+}
+
+/**
  * Hitung angsuran kredit sesuai sistem masing-masing (ANUITAS, FLAT, TEMPO, TEMPO MENURUN).
  * Tidak menyatukan semua sistem dalam satu rumus.
  *

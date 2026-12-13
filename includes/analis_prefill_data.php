@@ -8,6 +8,10 @@ function analisLoadPrefillBundle(PDO $pdo, int $id_pengajuan): array
     $stmt = $pdo->prepare("SELECT * FROM pengajuan_kredit WHERE id_pengajuan = ? LIMIT 1");
     $stmt->execute([$id_pengajuan]);
     $pengajuan = $stmt->fetch(PDO::FETCH_ASSOC);
+    if ($pengajuan) {
+        require_once __DIR__ . '/../helpers/credit_helper.php';
+        sinkronkanSistemAngsuranDariMasterExcel($pdo, $pengajuan);
+    }
     if (!$pengajuan) {
         return [
             'pengajuan' => [],

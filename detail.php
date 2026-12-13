@@ -34,6 +34,8 @@ if (!$data) {
     die("Data tidak ditemukan.");
 }
 
+sinkronkanSistemAngsuranDariMasterExcel($pdo, $data);
+
 if (!canAccessPengajuanDetail($data)) {
     http_response_code(403);
     die('Anda tidak memiliki akses ke pengajuan ini.');

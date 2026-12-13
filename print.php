@@ -164,11 +164,7 @@ $jenis_pek = $data['jenis_pekerjaan'] ?? 'umum';
 $loan_amount = floatval($data['jumlah_kredit'] ?? 0);
 $jangka_waktu = max(1, intval($data['jangka_waktu'] ?? 12));
 $suku_bunga = floatval($data['suku_bunga'] ?? 0);
-$sistem_angsuran_norm = normalizeSistemAngsuran(
-    $data['sistem_angsuran'] ?? '',
-    $data['jenis_pinjaman'] ?? '',
-    $data['tujuan_kredit'] ?? ''
-);
+$sistem_angsuran_norm = sinkronkanSistemAngsuranDariMasterExcel($pdo, $data);
 $angsuranCalc = hitungAngsuranKredit(
     $loan_amount,
     $suku_bunga,
@@ -507,6 +503,8 @@ if (!empty($agunan_items)) {
 $sistem_bunga_display = $sistem_angsuran_norm;
 if ($sistem_angsuran_norm === 'ANUITAS') {
     $sistem_bunga_display = 'ANUITAS (PMT)';
+} elseif ($sistem_angsuran_norm === 'FLAT') {
+    $sistem_bunga_display = 'FLAT';
 } elseif ($sistem_angsuran_norm === 'TEMPO') {
     $sistem_bunga_display = 'TEMPO (Pokok di Jatuh Tempo)';
 } elseif ($sistem_angsuran_norm === 'TEMPO MENURUN') {

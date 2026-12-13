@@ -223,12 +223,21 @@ class AnalisisKreditImporter
         $tujuan = $awal['tujuan_pinjaman'] ?: ($analisis['tujuan_pinjaman'] ?? 'Modal Usaha / Konsumtif');
         $jenisPinjaman = $awal['jenis_pinjaman'] ?: 'KREDIT UMUM BULANAN';
         $jenisPenggunaan = $awal['jenis_penggunaan'] ?: '';
-        $sistemAngsuran = normalizeSistemAngsuran($this->detectSistemAngsuran($jenisPinjaman, $tujuan), $jenisPinjaman, $tujuan);
+        $komiteSkema = $this->detectSistemFromWorkbook($jenisPinjaman, $tujuan);
+        $sistemAngsuran = normalizeSistemAngsuran(
+            (string) ($komiteSkema['sistem'] ?? ''),
+            $jenisPinjaman,
+            $tujuan
+        );
 
         $angsuranHitung = hitungAngsuranKredit((float) $plafon, (float) $sukuBunga, (int) ($jw ?: 12), $sistemAngsuran);
-        $angsuranEst = $awal['angsuran_estimasi'] ?: ($analisis['angsuran_estimasi'] ?? 0);
-        if ($angsuranEst <= 0 && !empty($score6C['angsuran_6c'])) {
-            $angsuranEst = $score6C['angsuran_6c'];
+        // Acuan angsuran: CATATAN KOMITE / sheet komite. Jangan pakai PMT DATA AWAL jika skemanya bukan ANUITAS.
+        $angsuranEst = (float) ($komiteSkema['angsuran'] ?? 0);
+        if ($angsuranEst <= 0 && $sistemAngsuran === 'ANUITAS') {
+            $angsuranEst = $awal['angsuran_estimasi'] ?: ($analisis['angsuran_estimasi'] ?? 0);
+            if ($angsuranEst <= 0 && !empty($score6C['angsuran_6c'])) {
+                $angsuranEst = $score6C['angsuran_6c'];
+            }
         }
         if ($angsuranEst <= 0) {
             $angsuranEst = $angsuranHitung['angsuran_bulanan'] ?? 0;
@@ -1486,6 +1495,206 @@ class AnalisisKreditImporter
         return 'ANUITAS';
     }
 
+    /**
+     * Deteksi skema angsuran dari workbook: prioritas CATATAN KOMITE, lalu RINGKASAN,
+     * lalu sheet komite yang tampil (bukan hidden), baru fallback jenis pinjaman.
+     *
+     * @return array{sistem:string,angsuran:float,sumber:string}
+     */
+    public function detectSistemFromWorkbook(string $jenisPinjaman = '', string $tujuan = ''): array
+    {
+        $empty = ['sistem' => '', 'angsuran' => 0.0, 'sumber' => ''];
+        if (!$this->reader) {
+            $empty['sistem'] = $this->detectSistemAngsuran($jenisPinjaman, $tujuan);
+            $empty['sumber'] = 'JENIS PINJAMAN';
+            return $empty;
+        }
+
+        $trySheets = [
+            ['needles' => ['CATATAN KOMITE'], 'sumber' => 'CATATAN KOMITE'],
+            ['needles' => ['RINGKASAN'], 'sumber' => 'RINGKASAN'],
+        ];
+        foreach ($trySheets as $try) {
+            $name = $this->findSheetNameContaining($try['needles']);
+            if ($name === null) {
+                continue;
+            }
+            $raw = $this->reader->readSheetRaw($name);
+            $sistem = $this->normalizeKnownSistemAngsuran($this->extractLabeledValue($raw, ['SISTEM ANGSURAN']));
+            if ($sistem === '') {
+                continue;
+            }
+            return [
+                'sistem' => $sistem,
+                'angsuran' => $this->extractAngsuranKomiteValue($raw),
+                'sumber' => $try['sumber'],
+            ];
+        }
+
+        foreach ($this->reader->getSheetNames() as $name) {
+            if ($this->reader->isSheetHidden($name)) {
+                continue;
+            }
+            $u = strtoupper(trim($name));
+            if (strpos($u, 'CATATAN') !== false || strpos($u, 'RINGKASAN') !== false) {
+                continue;
+            }
+            $hint = '';
+            if (strpos($u, 'TEMPO MENURUN') !== false) {
+                $hint = 'TEMPO MENURUN';
+            } elseif (strpos($u, 'KOMITE TEMPO') !== false || $u === 'TEMPO') {
+                $hint = 'TEMPO';
+            } elseif (strpos($u, 'KOMITE FLAT') !== false || $u === 'FLAT') {
+                $hint = 'FLAT';
+            } elseif (strpos($u, 'KOMITE ANUITAS') !== false || strpos($u, 'ANUITAS') !== false) {
+                $hint = 'ANUITAS';
+            }
+            if ($hint === '') {
+                continue;
+            }
+            $raw = $this->reader->readSheetRaw($name);
+            $fromLabel = $this->normalizeKnownSistemAngsuran($this->extractLabeledValue($raw, ['SISTEM ANGSURAN']));
+            $sistem = $fromLabel !== '' ? $fromLabel : $hint;
+            $angsuran = $this->extractAngsuranKomiteValue($raw);
+            return [
+                'sistem' => $sistem,
+                'angsuran' => $angsuran,
+                'sumber' => 'SHEET ' . $name,
+            ];
+        }
+
+        return [
+            'sistem' => $this->detectSistemAngsuran($jenisPinjaman, $tujuan),
+            'angsuran' => 0.0,
+            'sumber' => 'JENIS PINJAMAN',
+        ];
+    }
+
+    /**
+     * Baca skema CATATAN KOMITE dari file MASTER Excel (untuk sinkron cetak/form).
+     *
+     * @return array{sistem:string,angsuran:float,sumber:string}
+     */
+    public static function detectKomiteSistemFromFile(string $filePath): array
+    {
+        if ($filePath === '' || !is_file($filePath)) {
+            return ['sistem' => '', 'angsuran' => 0.0, 'sumber' => ''];
+        }
+        try {
+            $imp = new self($filePath);
+            return $imp->detectSistemFromWorkbook();
+        } catch (Throwable $e) {
+            return ['sistem' => '', 'angsuran' => 0.0, 'sumber' => ''];
+        }
+    }
+
+    private function findSheetNameContaining(array $needles): ?string
+    {
+        if (!$this->reader) {
+            return null;
+        }
+        foreach ($this->reader->getSheetNames() as $name) {
+            $u = strtoupper(trim($name));
+            foreach ($needles as $needle) {
+                if (strpos($u, strtoupper((string) $needle)) !== false) {
+                    return $name;
+                }
+            }
+        }
+        return null;
+    }
+
+    private function extractLabeledValue(array $raw, array $labelNeedles): string
+    {
+        foreach ($raw as $cells) {
+            if (!is_array($cells)) {
+                continue;
+            }
+            $cols = array_keys($cells);
+            sort($cols, SORT_NUMERIC);
+            foreach ($cols as $c) {
+                $lbl = strtoupper(trim((string) ($cells[$c] ?? '')));
+                if ($lbl === '') {
+                    continue;
+                }
+                $matched = false;
+                foreach ($labelNeedles as $needle) {
+                    $n = strtoupper((string) $needle);
+                    if ($lbl === $n || strpos($lbl, $n) !== false) {
+                        $matched = true;
+                        break;
+                    }
+                }
+                if (!$matched) {
+                    continue;
+                }
+                foreach ($cols as $c2) {
+                    if ($c2 <= $c) {
+                        continue;
+                    }
+                    $v = trim((string) ($cells[$c2] ?? ''));
+                    if ($v === '' || $v === ':' || $v === '-') {
+                        continue;
+                    }
+                    return $v;
+                }
+            }
+        }
+        return '';
+    }
+
+    private function extractAngsuranKomiteValue(array $raw): float
+    {
+        foreach ($raw as $cells) {
+            if (!is_array($cells)) {
+                continue;
+            }
+            $cols = array_keys($cells);
+            sort($cols, SORT_NUMERIC);
+            foreach ($cols as $c) {
+                $lbl = strtoupper(preg_replace('/\s+/', ' ', trim((string) ($cells[$c] ?? ''))));
+                if (!in_array($lbl, ['ANGSURAN', 'JML ANGSURAN', 'JUMLAH ANGSURAN'], true)) {
+                    continue;
+                }
+                foreach ($cols as $c2) {
+                    if ($c2 <= $c) {
+                        continue;
+                    }
+                    $v = trim((string) ($cells[$c2] ?? ''));
+                    if ($v === '' || $v === ':' || $v === '-') {
+                        continue;
+                    }
+                    $num = SimpleXlsxReader::parseCurrencyValue($v);
+                    if ($num > 0) {
+                        return $num;
+                    }
+                }
+            }
+        }
+        return 0.0;
+    }
+
+    private function normalizeKnownSistemAngsuran(string $raw): string
+    {
+        $s = strtoupper(trim($raw));
+        if ($s === '' || $s === '0' || $s === '-' || $s === 'FALSE') {
+            return '';
+        }
+        if (strpos($s, 'TEMPO MENURUN') !== false) {
+            return 'TEMPO MENURUN';
+        }
+        if (strpos($s, 'TEMPO') !== false) {
+            return 'TEMPO';
+        }
+        if (strpos($s, 'FLAT') !== false) {
+            return 'FLAT';
+        }
+        if (strpos($s, 'ANUITAS') !== false || strpos($s, 'EFEKTIF') !== false) {
+            return 'ANUITAS';
+        }
+        return '';
+    }
+
     private function mapJenisKreditForm(string $rawJenis, string $rawPenggunaan = '', string $rawTujuan = ''): string
     {
         $u = strtoupper(trim($rawJenis));
@@ -1746,8 +1955,14 @@ class AnalisisKreditImporter
         // Hitung estimasi angsuran menggunakan engine resmi 4 sistem
         $angsuranHitung = hitungAngsuranKredit($plafon, $sukuBunga, $jw, $sistemAngsuran, $jangkaTempo);
         $angsuranDiajukan = SimpleXlsxReader::parseCurrencyValue($pinjaman['angsuran_total_estimasi'] ?? 0);
-        if ($angsuranDiajukan <= 0) {
-            $angsuranDiajukan = $angsuranHitung['angsuran_bulanan'] ?? 0;
+        $formulaAmt = (float) ($angsuranHitung['angsuran_bulanan'] ?? 0);
+        if ($sistemAngsuran !== 'ANUITAS') {
+            $anuAmt = (float) (hitungAngsuranKredit($plafon, $sukuBunga, $jw, 'ANUITAS', $jangkaTempo)['angsuran_bulanan'] ?? 0);
+            if ($angsuranDiajukan <= 0 || ($anuAmt > 0 && abs($angsuranDiajukan - $anuAmt) <= abs($angsuranDiajukan - $formulaAmt))) {
+                $angsuranDiajukan = $formulaAmt;
+            }
+        } elseif ($angsuranDiajukan <= 0) {
+            $angsuranDiajukan = $formulaAmt;
         }
 
         // Data Usaha & Cashflow (sinkron 1 sumber kebenaran dengan NERACA & credit_helper.php)
