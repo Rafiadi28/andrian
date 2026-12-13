@@ -244,8 +244,8 @@ include __DIR__ . '/../includes/navbar.php';
                        target="_blank" class="btn btn-primary btn-sm" download>
                         ⬇️ Unduh
                     </a>
-                    <a href="../api/serve_kepatuhan.php?id=<?= (int)$doc['id_dokumen'] ?>"
-                       target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">
+                    <a href="lihat_dokumen.php?id=<?= (int)$doc['id_dokumen'] ?>"
+                       class="btn btn-secondary btn-sm">
                         👁️ Lihat
                     </a>
                     <?php if ($current_role === 'kepatuhan' && (int)$doc['id_user'] === (int)$_SESSION['user_id']): ?>
