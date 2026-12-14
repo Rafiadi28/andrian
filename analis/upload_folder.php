@@ -178,8 +178,8 @@ $page_actions = $data
                         <input type="file" id="ufMasterInput" accept=".xlsx,.xls" style="width:100%;">
                     </div>
                     <div class="uf-dropzone">
-                        <label for="ufFolderInput">2. Folder Dokumen &amp; Foto (Opsional saat awal, bisa ditambah bertahap)</label>
-                        <small>Jika memilih 1 folder berisi MASTER Excel + subfolder (<code>IDENTITAS_NASABAH</code>, <code>AGUNAN</code>, <code>SURVEY</code>, dll), MASTER terdeteksi otomatis.</small>
+                        <label for="ufFolderInput">2. Folder Dokumen &amp; Foto <span style="color:#64748b;">(Opsional — boleh tanpa foto/dokumen pendukung)</span></label>
+                        <small>Foto, dokumen pendukung, dan agunan dapat ditambahkan sekarang atau kemudian. Pengajuan tetap dapat diproses menggunakan MASTER Excel.</small>
                         <input type="file" id="ufFolderInput" webkitdirectory directory multiple style="width:100%;">
                     </div>
                 </div>
@@ -297,7 +297,7 @@ $page_actions = $data
 
                 <?php if (!empty($kelengkapan['missing'])): ?>
                     <div class="alert alert-warning" style="margin-top:0.85rem; margin-bottom:0; font-size:0.82rem;">
-                        <strong>Kekurangan Dokumen Wajib Sebelum Dikirim:</strong>
+                        <strong>Kekurangan Wajib Sebelum Dikirim:</strong>
                         <ul style="margin:0.3rem 0 0 1.2rem; padding:0;">
                             <?php foreach ($kelengkapan['missing'] as $miss): ?>
                                 <li><?= htmlspecialchars($miss) ?></li>

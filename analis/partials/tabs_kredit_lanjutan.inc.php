@@ -333,14 +333,14 @@ if (!isset($RPC_PERSEN_MAKS) || !isset($RPC_DASAR_LABEL)) {
 
     <!-- FOTO USAHA (not per-agunan) -->
     <div style="margin-top: 1.5rem; border-top: 1px solid #e2e8f0; padding-top: 1.5rem;">
-        <h4 style="margin-bottom:1rem; color:var(--primary);">Dokumen & Foto Usaha</h4>
+        <h4 style="margin-bottom:1rem; color:var(--primary);">Dokumen &amp; Foto Usaha (Opsional)</h4>
         <div class="grid-2">
             <div class="custom-form-group">
-                <label>Foto Agunan</label>
+                <label>Foto Agunan <span style="color:#64748b;">(Opsional)</span></label>
                 <input type="file" name="foto_usaha">
             </div>
             <div class="custom-form-group">
-                <label>Data Pendukung Analisa Agunan (Bon/Nota/Laporan)</label>
+                <label>Data Pendukung Analisa Agunan <span style="color:#64748b;">(Opsional)</span></label>
                 <input type="file" name="file_pendukung">
             </div>
         </div>
@@ -893,10 +893,10 @@ if (!isset($RPC_PERSEN_MAKS) || !isset($RPC_DASAR_LABEL)) {
                     <td style="padding:10px 4px; font-weight:700;">MODAL <small
                             style="font-weight:normal; color:#6b7280;"><br>(Otomatis)</small></td>
                     <td style="padding:4px;"><input type="text" id="modal_sebelum" name="neraca_modal" readonly
-                            style="background:#f3f4f6; width:100%; text-align:right; font-weight:700; color:#4f46e5; font-size:1.05rem;">
+                            style="background:#f4f4f6; width:100%; text-align:right; font-weight:700; color:#4f46e5; font-size:1.05rem;">
                     </td>
                     <td style="padding:4px;"><input type="text" id="modal_sesudah" readonly
-                            style="background:#f3f4f6; width:100%; text-align:right; font-weight:700; color:#4f46e5; font-size:1.05rem;">
+                            style="background:#f4f4f6; width:100%; text-align:right; font-weight:700; color:#4f46e5; font-size:1.05rem;">
                     </td>
                 </tr>
                 <tr style="font-weight:700; background:#fef2f2; color:#b91c1c;">

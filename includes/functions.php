@@ -1749,7 +1749,10 @@ function getLatestMasterDocument(PDO $pdo, int $idPengajuan): ?array
 }
 
 /**
- * Periksa kelengkapan MASTER Excel & dokumen pendukung sebelum dikirim ke atasan.
+ * Periksa kelengkapan MASTER Excel sebelum dikirim ke atasan.
+ *
+ * Foto dan dokumen pendukung bersifat OPSIONAL; pengguna tetap dapat mengirim
+ * pengajuan meskipun belum ada file pendukung.
  *
  * @return array{ready:bool,has_master:bool,master_doc:?array,total_docs:int,total_supporting:int,missing:array<int,string>}
  */
@@ -1760,8 +1763,6 @@ function checkKelengkapanPengajuanUntukKirim(PDO $pdo, int $idPengajuan): array
 
     $totalDocs = 0;
     $totalSupporting = 0;
-    $hasIdentitas = false;
-    $hasAgunanOrSurvey = false;
 
     try {
         $stmt = $pdo->prepare("
@@ -1778,27 +1779,22 @@ function checkKelengkapanPengajuanUntukKirim(PDO $pdo, int $idPengajuan): array
             if ($ft !== 'MASTER') {
                 $totalSupporting += $cnt;
             }
-            if ($ft === 'IDENTITAS_NASABAH' && $cnt > 0) {
-                $hasIdentitas = true;
-            }
-            if (in_array($ft, ['AGUNAN', 'SURVEY', 'DOKUMEN_PENDUKUNG'], true) && $cnt > 0) {
-                $hasAgunanOrSurvey = true;
-            }
         }
     } catch (Throwable $e) {
     }
 
-    // Fallback cek kolom legacy jika belum ada di pengajuan_dokumen
-    if (!$hasIdentitas || !$hasAgunanOrSurvey) {
+    // Fallback legacy untuk menghitung jumlah foto/dokumen pendukung.
+    // Tidak menjadikan foto atau dokumen pendukung sebagai syarat pengiriman.
+    if ($totalSupporting === 0) {
         try {
             $stmtP = $pdo->prepare("SELECT file_pendukung, file_jaminan, foto_rumah, foto_usaha FROM pengajuan_kredit WHERE id_pengajuan = ?");
             $stmtP->execute([$idPengajuan]);
             $pRow = $stmtP->fetch(PDO::FETCH_ASSOC) ?: [];
-            if (!empty($pRow['file_pendukung'])) {
-                $hasIdentitas = true;
-            }
-            if (!empty($pRow['file_jaminan']) || !empty($pRow['foto_rumah']) || !empty($pRow['foto_usaha'])) {
-                $hasAgunanOrSurvey = true;
+            foreach (['file_pendukung', 'file_jaminan', 'foto_rumah', 'foto_usaha'] as $legacyField) {
+                if (!empty($pRow[$legacyField])) {
+                    $totalSupporting++;
+                    $totalDocs++;
+                }
             }
         } catch (Throwable $e) {
         }
@@ -1806,14 +1802,11 @@ function checkKelengkapanPengajuanUntukKirim(PDO $pdo, int $idPengajuan): array
 
     $missing = [];
     if (!$hasMaster) {
-        $missing[] = 'File MASTER Excel (.xlsx / .xls) pada folder MASTER belum diunggah.';
-    }
-    if ($totalSupporting === 0 && !$hasIdentitas && !$hasAgunanOrSurvey) {
-        $missing[] = 'Belum ada dokumen atau foto pendukung (Identitas Nasabah / Agunan / Survey).';
+        $missing[] = 'File MASTER Excel (.xlsx / .xls) pada folder MASTER wajib diunggah.';
     }
 
     return [
-        'ready' => ($hasMaster && empty($missing)),
+        'ready' => $hasMaster,
         'has_master' => $hasMaster,
         'master_doc' => $masterDoc,
         'total_docs' => $totalDocs,
@@ -1941,16 +1934,16 @@ function submitPengajuanKeAtasan(PDO $pdo, int $idPengajuan, int $userId, string
             INSERT INTO approval_kredit (id_pengajuan, id_user, level_approval, keputusan, catatan, master_doc_id, master_version)
             VALUES (?, ?, 'analis', 'setuju', ?, ?, ?)
         ");
-        $log->execute([$idPengajuan, $userId, $catatan, $masterDocId, $masterVer]);
+        $log->execute([$id_pengajuan, $userId, $catatan, $masterDocId, $masterVer]);
 
         recordPengajuanStatusHistory($pdo, $idPengajuan, $userId, $userRole, 'Mengirim ke atasan (' . getRoleDisplay($targetRole) . ')', 'Diajukan', $catatan);
-        auditLog($pdo, $userId, "Mengirim pengajuan {$nomor} (ID: {$idPengajuan}) ke {$targetRole}");
+        auditLog($pdo, $userId, "Mengirim pengajuan {$nomor} (ID: {$id_pengajuan}) ke {$targetRole}");
 
         $nextUsers = get_active_users_for_role($pdo, $targetRole);
         foreach ($nextUsers as $nu) {
             createNotification(
                 $nu['id_user'],
-                $idPengajuan,
+                $id_pengajuan,
                 'submitted',
                 'Pengajuan Baru Masuk (' . $nomor . ')',
                 "Pengajuan kredit {$nomor} a.n {$row['nama_debitur']} (Rp " . number_format((float) $row['jumlah_kredit'], 0, ',', '.') . ") telah dikirim oleh Analis untuk diperiksa.",
@@ -1967,5 +1960,4 @@ function submitPengajuanKeAtasan(PDO $pdo, int $idPengajuan, int $userId, string
         return ['success' => false, 'message' => 'Gagal mengirim pengajuan: ' . $e->getMessage()];
     }
 }
-
 ?>
