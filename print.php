@@ -188,12 +188,40 @@ if (($jenis_pek) === 'perangkat_desa' || ($jenis_pek) === 'pppk') {
     $monthly_expense = floatval($data['total_pengeluaran_tetap'] ?? 0);
     $remaining_capacity = floatval($data['repayment_capacity'] ?? max(0, $monthly_income - $monthly_expense - $monthly_installment));
 } else {
-    // Sumber kebenaran usaha: Keuntungan Bersih Usaha, Pengeluaran Rutin, Pendapatan Bersih, Repayment Capacity (75%)
-    $monthly_income = $usahaPrintEval['keuntungan_bersih_usaha'];
-    $monthly_expense = $usahaPrintEval['total_pengeluaran_rutin'];
-    $remaining_capacity = floatval($data['repayment_capacity'] ?? 0) > 0
-        ? floatval($data['repayment_capacity'])
-        : $usahaPrintEval['repayment_capacity'];
+    $omzetUsahaPrint = (float) ($data['omset_per_bulan'] ?? 0);
+    $hppUsahaPrint = (float) ($data['biaya_bahan_baku'] ?? 0);
+    $biayaTkUsahaPrint = (float) ($data['biaya_gaji'] ?? 0);
+    $biayaOpsUsahaPrint = (float) ($data['biaya_operasional_usaha'] ?? 0);
+    if ($biayaOpsUsahaPrint <= 0) {
+        $biayaOpsUsahaPrint = (float) ($data['biaya_operasional'] ?? 0);
+    }
+    $biayaLainUsahaPrint = (float) ($data['biaya_lainnya'] ?? 0);
+
+    $keuntunganUsahaPrint = $omzetUsahaPrint
+        - $hppUsahaPrint
+        - $biayaTkUsahaPrint
+        - $biayaOpsUsahaPrint
+        - $biayaLainUsahaPrint;
+
+    // Gunakan kembali total pengeluaran rutin yang sudah dihitung sekali oleh hitungAnalisisUsahaDanRepayment().
+    $monthly_expense = (float) ($usahaPrintEval['total_pengeluaran_rutin'] ?? 0);
+    $pendapatanBersihPrint = $keuntunganUsahaPrint - $monthly_expense;
+    $repaymentCapacityPrint = max(0.0, round($pendapatanBersihPrint * 0.75, 2));
+
+    $monthly_income = $keuntunganUsahaPrint;
+    $remaining_capacity = $repaymentCapacityPrint;
+
+    $usahaPrintEval['omzet_per_bulan'] = round($omzetUsahaPrint, 2);
+    $usahaPrintEval['hpp'] = round($hppUsahaPrint, 2);
+    $usahaPrintEval['biaya_tenaga_kerja'] = round($biayaTkUsahaPrint, 2);
+    $usahaPrintEval['biaya_operasional_usaha'] = round($biayaOpsUsahaPrint, 2);
+    $usahaPrintEval['biaya_lainnya'] = round($biayaLainUsahaPrint, 2);
+    $usahaPrintEval['keuntungan_bersih_usaha'] = round($keuntunganUsahaPrint, 2);
+    $usahaPrintEval['pendapatan_bersih'] = round($pendapatanBersihPrint, 2);
+    $usahaPrintEval['persen_repayment'] = 75.0;
+    $usahaPrintEval['dasar_repayment'] = 'net_cashflow';
+    $usahaPrintEval['repayment_capacity_dihitung'] = round($repaymentCapacityPrint, 2);
+    $usahaPrintEval['repayment_capacity'] = round($repaymentCapacityPrint, 2);
 }
 
 // Total collateral value
@@ -1557,7 +1585,7 @@ foreach ($signature_roles as $sig) {
                     <td style="text-align:right;">Rp <?= number_format($nss['pinjaman_bawon'], 0, ',', '.') ?></td>
                 </tr>
                 <tr>
-                    <th>Modal Sendiri</th>
+                                       <th>Modal Sendiri</th>
                     <td style="text-align:right;">Rp <?= number_format((float)($nsb['modal'] ?? 0), 0, ',', '.') ?></td>
                     <td style="text-align:right;">Rp <?= number_format((float)($nss['modal'] ?? 0), 0, ',', '.') ?></td>
                 </tr>
