@@ -183,7 +183,7 @@ foreach ($requiredTables as $tbl) {
 // ── 6. Test Users Exist ──────────────────────────────────────
 $testUsers = ['analis_test', 'kabag_test', 'kadiv_test', 'direktur_test', 'kepatuhan_test'];
 foreach ($testUsers as $uname) {
-    $stmt = $pdo->prepare("SELECT id_user, role FROM users WHERE username = ? AND status_jabatan = 'aktif'");
+    $stmt = $pdo->prepare("SELECT id_user, role FROM users WHERE username = ? AND status_jabatan = 'aktif' AND is_active = 1");
     $stmt->execute([$uname]);
     $u = $stmt->fetch();
     test_result('Infrastructure', "User test: $uname", (bool)$u, $u ? 'role=' . $u['role'] : 'tidak ditemukan', 'medium');
@@ -222,7 +222,7 @@ try {
         $pos = $stmt->fetchColumn();
         if ($pos !== $role) {
             // kasubag may be skipped if no active user
-            $stmtSkip = $pdo->prepare("SELECT COUNT(*) FROM users WHERE role=? AND status_jabatan='aktif'");
+            $stmtSkip = $pdo->prepare("SELECT COUNT(*) FROM users WHERE role=? AND status_jabatan='aktif' AND is_active=1");
             $stmtSkip->execute([$role]);
             if ((int)$stmtSkip->fetchColumn() === 0) {
                 $workflowDetail[] = "$role skipped (no user)";
@@ -233,7 +233,7 @@ try {
             break;
         }
 
-        $stmtU = $pdo->prepare("SELECT id_user FROM users WHERE role=? AND status_jabatan='aktif' LIMIT 1");
+        $stmtU = $pdo->prepare("SELECT id_user FROM users WHERE role=? AND status_jabatan='aktif' AND is_active=1 LIMIT 1");
         $stmtU->execute([$role]);
         $uid = (int)$stmtU->fetchColumn();
         if ($uid <= 0) {

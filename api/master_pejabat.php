@@ -26,7 +26,7 @@ require_once __DIR__ . '/../includes/functions.php';
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
-if (empty($_SESSION['user_id']) || !in_array($_SESSION['role'] ?? '', ['admin', 'Superadmin', 'direksi', 'kadiv_kredit'])) {
+if (!isLoggedIn() || !in_array($_SESSION['role'] ?? '', ['admin', 'Superadmin', 'direksi', 'kadiv_kredit'])) {
     http_response_code(403);
     echo json_encode(['success' => false, 'message' => 'Akses ditolak']);
     exit;

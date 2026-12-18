@@ -76,7 +76,7 @@
 - [x] `admin/backup.php`: pencatatan aktivitas (audit) untuk pembuatan backup, penghapusan file, dan download; validasi pola nama file `backup_*.sql`.
 - [x] `auth/logout.php`: pencatatan audit logout sebelum session dihancurkan.
 - [x] `auth/login.php`: percobaan login gagal dicatat di `audit_log` (`id_user` NULL, username disanitasi).
-- [x] `admin/users.php`: audit untuk tambah user, ubah user (ringkas before→after), hapus user.
+- [x] `admin/users.php`: audit untuk tambah/ubah user dan aktivasi/nonaktif akun; akun dinonaktifkan tanpa menghapus riwayat.
 
 ---
 

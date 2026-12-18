@@ -432,7 +432,25 @@ function logError($message, $context = [])
 
 function isLoggedIn()
 {
-    return isset($_SESSION['user_id']);
+    if (!isset($_SESSION['user_id'])) {
+        return false;
+    }
+
+    static $activeByUser = [];
+    $userId = (int) $_SESSION['user_id'];
+    if (!array_key_exists($userId, $activeByUser)) {
+        global $pdo;
+        $stmt = $pdo->prepare("SELECT is_active FROM users WHERE id_user = ?");
+        $stmt->execute([$userId]);
+        $activeByUser[$userId] = (int) $stmt->fetchColumn() === 1;
+    }
+
+    if (!$activeByUser[$userId]) {
+        $_SESSION = [];
+        return false;
+    }
+
+    return true;
 }
 
 function requireSameRole($allowed_role)
@@ -530,7 +548,7 @@ function getMaxApprovalLevel($jumlah_kredit)
 
 function isKasubagActive(PDO $pdo): bool
 {
-    $stmt = $pdo->prepare("SELECT COUNT(*) FROM users WHERE role = 'kasubag_analis' AND status_jabatan = 'aktif'");
+    $stmt = $pdo->prepare("SELECT COUNT(*) FROM users WHERE role = 'kasubag_analis' AND status_jabatan = 'aktif' AND is_active = 1");
     $stmt->execute();
     return ((int)$stmt->fetchColumn() > 0);
 }
@@ -539,7 +557,7 @@ function hasInactiveApprovalSubordinate(PDO $pdo): bool
 {
     $subordinate_roles = ['kasubag_analis', 'kabag_kredit', 'kadiv_bisnis'];
     foreach ($subordinate_roles as $role) {
-        $stmt = $pdo->prepare("SELECT COUNT(*) FROM users WHERE role = ? AND status_jabatan = 'aktif'");
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM users WHERE role = ? AND status_jabatan = 'aktif' AND is_active = 1");
         $stmt->execute([$role]);
         if ((int)$stmt->fetchColumn() === 0) {
             return true;
@@ -562,7 +580,7 @@ function getEffectiveMaxApprovalLevel(PDO $pdo, $jumlah_kredit)
 
 function isRoleActive(PDO $pdo, string $role): bool
 {
-    $stmt = $pdo->prepare("SELECT COUNT(*) FROM users WHERE role = ? AND status_jabatan = 'aktif'");
+    $stmt = $pdo->prepare("SELECT COUNT(*) FROM users WHERE role = ? AND status_jabatan = 'aktif' AND is_active = 1");
     $stmt->execute([$role]);
     return ((int)$stmt->fetchColumn() > 0);
 }
@@ -1076,7 +1094,7 @@ function processApproval($pdo, $id_pengajuan, $role, $user_id, $keputusan, $cata
                     SELECT DISTINCT u.id_user 
                     FROM users u
                     LEFT JOIN approval_kredit ak ON u.id_user = ak.id_user AND ak.id_pengajuan = ?
-                    WHERE u.role = 'analis' AND ak.level_approval = 'analis' LIMIT 1
+                    WHERE u.role = 'analis' AND u.is_active = 1 AND ak.level_approval = 'analis' LIMIT 1
                 ");
                 $stmtAnalis->execute([$id_pengajuan]);
                 $analisId = $stmtAnalis->fetchColumn();
@@ -1112,7 +1130,7 @@ function processApproval($pdo, $id_pengajuan, $role, $user_id, $keputusan, $cata
             
             if ($role === 'kabag_kredit' || $role === 'kadiv_bisnis' || $role === 'direktur_utama') {
                 // Cek apakah kasubag_analis aktif
-                $stmtKasubag = $pdo->prepare("SELECT COUNT(*) FROM users WHERE role = 'kasubag_analis' AND status_jabatan = 'aktif'");
+                $stmtKasubag = $pdo->prepare("SELECT COUNT(*) FROM users WHERE role = 'kasubag_analis' AND status_jabatan = 'aktif' AND is_active = 1");
                 $stmtKasubag->execute();
                 $isKasubagAktif = (int)$stmtKasubag->fetchColumn() > 0;
                 
@@ -1151,12 +1169,12 @@ function processApproval($pdo, $id_pengajuan, $role, $user_id, $keputusan, $cata
                     SELECT DISTINCT u.id_user 
                     FROM users u
                     LEFT JOIN approval_kredit ak ON u.id_user = ak.id_user AND ak.id_pengajuan = ?
-                    WHERE u.role = 'analis' AND ak.level_approval = 'analis' LIMIT 1
+                    WHERE u.role = 'analis' AND u.is_active = 1 AND ak.level_approval = 'analis' LIMIT 1
                 ");
                 $stmtTarget->execute([$id_pengajuan]);
                 $targetUsers = [$stmtTarget->fetchColumn()];
             } else {
-                $stmtTarget = $pdo->prepare("SELECT id_user FROM users WHERE role = ? AND status_jabatan = 'aktif'");
+                $stmtTarget = $pdo->prepare("SELECT id_user FROM users WHERE role = ? AND status_jabatan = 'aktif' AND is_active = 1");
                 $stmtTarget->execute([$targetPosisi]);
                 $targetUsers = $stmtTarget->fetchAll(PDO::FETCH_COLUMN);
             }
@@ -1229,7 +1247,7 @@ function processApproval($pdo, $id_pengajuan, $role, $user_id, $keputusan, $cata
                 SELECT DISTINCT u.id_user 
                 FROM users u
                 LEFT JOIN approval_kredit ak ON u.id_user = ak.id_user AND ak.id_pengajuan = ?
-                WHERE u.role = 'analis' AND ak.level_approval = 'analis' LIMIT 1
+                WHERE u.role = 'analis' AND u.is_active = 1 AND ak.level_approval = 'analis' LIMIT 1
             ");
             $stmtAnalis->execute([$id_pengajuan]);
             $analisId = $stmtAnalis->fetchColumn();
@@ -1621,7 +1639,7 @@ function notifyNextRole($id_pengajuan, $current_role, $action_type = 'approved',
         $next_role = $pengajuan['posisi_saat_ini'];
         
         // Get users of next role
-        $stmt = $pdo->prepare("SELECT id_user, nama FROM users WHERE role = ? AND status_jabatan = 'aktif'");
+        $stmt = $pdo->prepare("SELECT id_user, nama FROM users WHERE role = ? AND status_jabatan = 'aktif' AND is_active = 1");
         $stmt->execute([$next_role]);
         $next_role_users = $stmt->fetchAll(PDO::FETCH_ASSOC);
         

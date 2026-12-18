@@ -175,7 +175,7 @@ echo "------\n";
 $sql_ops = [
     'Update posisi_saat_ini' => "UPDATE pengajuan_kredit SET posisi_saat_ini = ? WHERE id_pengajuan = ?",
     'Insert auto-skip' => "INSERT INTO approval_kredit (id_pengajuan, level_approval, keputusan, catatan, is_auto_skip) VALUES (?, ?, 'eskalasi_otomatis', ?, 1)",
-    'Query active users' => "SELECT id_user, nama FROM users WHERE role = ? AND status_jabatan = 'aktif'"
+    'Query active users' => "SELECT id_user, nama FROM users WHERE role = ? AND status_jabatan = 'aktif' AND is_active = 1"
 ];
 
 foreach ($sql_ops as $desc => $sql) {

@@ -86,24 +86,48 @@ if ($csrf_ok && isset($_POST['add_user'])) {
 }
 
 
-// Handle Delete User
-if ($csrf_ok && isset($_POST['delete_user'])) {
-    $id = $_POST['delete_id'];
-    // Prevent deleting self or defaults if needed, but for now just simple delete
-    try {
-        $stmtPrev = $pdo->prepare("SELECT nama, username, role FROM users WHERE id_user = ?");
-        $stmtPrev->execute([$id]);
-        $prev = $stmtPrev->fetch(PDO::FETCH_ASSOC);
+// Handle account activation
+if ($csrf_ok && isset($_POST['toggle_user_active'])) {
+    $id = filter_var($_POST['user_id'] ?? null, FILTER_VALIDATE_INT);
+    $newActive = $_POST['account_active'] ?? '';
 
-        $stmt = $pdo->prepare("DELETE FROM users WHERE id_user = ?");
-        $stmt->execute([$id]);
-        $success = "User berhasil dihapus.";
-        if ($prev) {
-            auditLog($pdo, $_SESSION['user_id'], 'Menghapus user ID ' . $id . ' (' . $prev['username'] . ', ' . $prev['nama'] . ', role ' . $prev['role'] . ')');
+    if (!$id || !in_array($newActive, ['0', '1'], true)) {
+        $error = 'Permintaan perubahan status akun tidak valid.';
+    } elseif ((int) $id === (int) $_SESSION['user_id']) {
+        $error = 'Anda tidak dapat menonaktifkan akun sendiri.';
+    } else {
+        $newActive = (int) $newActive;
+        try {
+            $stmtTarget = $pdo->prepare("SELECT nama, username, role, is_active FROM users WHERE id_user = ?");
+            $stmtTarget->execute([$id]);
+            $target = $stmtTarget->fetch(PDO::FETCH_ASSOC);
+
+            if (!$target) {
+                $error = 'User tidak ditemukan.';
+            } elseif ((int) $target['is_active'] === $newActive) {
+                $success = $newActive ? 'Akun user sudah aktif.' : 'Akun user sudah nonaktif.';
+            } else {
+                $canUpdate = true;
+                if ($newActive === 0 && $target['role'] === 'Superadmin') {
+                    $activeAdmins = (int) $pdo->query("SELECT COUNT(*) FROM users WHERE role = 'Superadmin' AND is_active = 1")->fetchColumn();
+                    if ($activeAdmins <= 1) {
+                        $error = 'Superadmin aktif terakhir tidak dapat dinonaktifkan.';
+                        $canUpdate = false;
+                    }
+                }
+
+                if ($canUpdate) {
+                    $stmtUpdate = $pdo->prepare("UPDATE users SET is_active = ? WHERE id_user = ?");
+                    $stmtUpdate->execute([$newActive, $id]);
+                    $statusLabel = $newActive ? 'mengaktifkan' : 'menonaktifkan';
+                    auditLog($pdo, $_SESSION['user_id'], 'Admin ' . $statusLabel . ' akun user ID ' . $id . ' (' . $target['username'] . ', ' . $target['nama'] . ', role ' . $target['role'] . ')');
+                    $success = 'Akun user berhasil ' . ($newActive ? 'diaktifkan.' : 'dinonaktifkan.');
+                }
+            }
+        } catch (Exception $e) {
+            logError('admin users toggle_user_active', ['err' => $e->getMessage()]);
+            $error = 'Gagal mengubah status akun. Silakan coba lagi atau hubungi administrator.';
         }
-    } catch (Exception $e) {
-        logError('admin users delete_user', ['err' => $e->getMessage()]);
-        $error = 'Gagal menghapus user. Silakan coba lagi atau hubungi administrator.';
     }
 }
 // Handle role labels update (Manage Roles)
@@ -133,7 +157,7 @@ if ($pageNum > $totalUserPages) {
     $pageNum = $totalUserPages;
 }
 $offsetUsers = ($pageNum - 1) * $usersPerPage;
-$stmtUsers = $pdo->prepare("SELECT id_user, nama, username, role, status_jabatan FROM users ORDER BY role ASC LIMIT :lim OFFSET :off");
+$stmtUsers = $pdo->prepare("SELECT id_user, nama, username, role, status_jabatan, is_active FROM users ORDER BY role ASC LIMIT :lim OFFSET :off");
 $stmtUsers->bindValue(':lim', $usersPerPage, PDO::PARAM_INT);
 $stmtUsers->bindValue(':off', $offsetUsers, PDO::PARAM_INT);
 $stmtUsers->execute();
@@ -191,6 +215,7 @@ array_unshift($roles, 'Superadmin', 'kepatuhan');
                         <th>Username</th>
                         <th>Role</th>
                         <th>Status Jabatan</th>
+                        <th>Status Akun</th>
                         <th>Aksi</th>
                     </tr>
                 </thead>
@@ -218,6 +243,13 @@ array_unshift($roles, 'Superadmin', 'kepatuhan');
                                         style="padding: 0.5rem 1rem; white-space: nowrap;">Update</button>
                                 </form>
                             </td>
+                            <td>
+                                <?php if ((int) $u['is_active'] === 1): ?>
+                                    <span style="color:#166534; background:#dcfce7; padding:0.25rem 0.6rem; border-radius:999px;">Aktif</span>
+                                <?php else: ?>
+                                    <span style="color:#991b1b; background:#fee2e2; padding:0.25rem 0.6rem; border-radius:999px;">Nonaktif</span>
+                                <?php endif; ?>
+                            </td>
                             <td style="display:flex; gap:0.5rem; align-items:center;">
                                 <button onclick="openEditModal('<?= $u['id_user'] ?>', '<?= htmlspecialchars($u['nama'], ENT_QUOTES) ?>', '<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>', '<?= $u['role'] ?>')" class="btn btn-secondary"
                                     style="font-size: 0.8rem; padding: 0.4rem 0.8rem; display:flex; align-items:center; gap:0.25rem;">
@@ -230,23 +262,20 @@ array_unshift($roles, 'Superadmin', 'kepatuhan');
                                     Edit
                                 </button>
 
-                                <?php if ($u['role'] != 'Superadmin'): ?>
+                                <?php if ((int) $u['id_user'] !== (int) $_SESSION['user_id']): ?>
                                     <form method="POST"
-                                        onsubmit="return confirm('Apakah Anda yakin ingin menghapus user ini?');"
+                                        onsubmit="return confirm('<?= (int) $u['is_active'] === 1 ? 'Nonaktifkan akun ini? Data dan riwayat user tetap disimpan.' : 'Aktifkan kembali akun ini?' ?>');"
                                         style="margin:0;">
                                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">
-                                        <input type="hidden" name="delete_id" value="<?= $u['id_user'] ?>">
-                                        <button type="submit" name="delete_user" class="btn"
-                                            style="background:#fee2e2; color:#ef4444; border:1px solid #fca5a5; font-size: 0.8rem; padding: 0.4rem 0.8rem; display:flex; align-items:center; gap:0.25rem; cursor:pointer; border-radius:4px;">
-                                            <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
-                                                viewBox="0 0 24 24">
-                                                <path stroke-linecap="round" stroke-linejoin="round"
-                                                    d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16">
-                                                </path>
-                                            </svg>
-                                            Hapus
+                                        <input type="hidden" name="user_id" value="<?= $u['id_user'] ?>">
+                                        <input type="hidden" name="account_active" value="<?= (int) $u['is_active'] === 1 ? '0' : '1' ?>">
+                                        <button type="submit" name="toggle_user_active" class="btn"
+                                            style="<?= (int) $u['is_active'] === 1 ? 'background:#fee2e2;color:#991b1b;border:1px solid #fca5a5;' : 'background:#dcfce7;color:#166534;border:1px solid #86efac;' ?> font-size:0.8rem;padding:0.4rem 0.8rem;cursor:pointer;border-radius:4px;">
+                                            <?= (int) $u['is_active'] === 1 ? 'Nonaktifkan' : 'Aktifkan' ?>
                                         </button>
                                     </form>
+                                <?php else: ?>
+                                    <span style="color:#64748b;font-size:0.8rem;">Akun Anda</span>
                                 <?php endif; ?>
                             </td>
                         </tr>

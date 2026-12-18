@@ -62,7 +62,7 @@ function resolve_next_active_role(PDO $pdo, string $desiredRole): ?string
  */
 function get_active_users_for_role(PDO $pdo, string $role): array
 {
-    $stmt = $pdo->prepare("SELECT id_user, nama FROM users WHERE role = ? AND status_jabatan = 'aktif'");
+    $stmt = $pdo->prepare("SELECT id_user, nama FROM users WHERE role = ? AND status_jabatan = 'aktif' AND is_active = 1");
     $stmt->execute([$role]);
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }

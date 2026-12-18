@@ -17,6 +17,7 @@ CREATE TABLE users (
     -- VARCHAR agar dapat menambah role baru tanpa ALTER TABLE
     role VARCHAR(100) NOT NULL,
     status_jabatan ENUM('aktif', 'sakit', 'izin', 'cuti', 'berhalangan') DEFAULT 'aktif',
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_users_role_jabatan (role, status_jabatan)
 );

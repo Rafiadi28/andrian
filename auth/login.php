@@ -5,11 +5,7 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
-if (empty($_SESSION['csrf_token'])) {
-    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-}
-
-if (isset($_SESSION['user_id'])) {
+if (isLoggedIn()) {
     $role = $_SESSION['role'];
     if ($role == 'Superadmin') {
         header("Location: " . BASE_URL . "/admin/dashboard.php");
@@ -18,6 +14,10 @@ if (isset($_SESSION['user_id'])) {
         header("Location: " . BASE_URL . "/$folder/dashboard.php");
     }
     exit;
+}
+
+if (empty($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 
 $error = '';
@@ -39,33 +39,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $user = $stmt->fetch();
 
             if ($user && password_verify($password, $user['password'])) {
-                // legacy conversion: treat old 'admin' users as Superadmin and update DB
-                if ($user['role'] === 'admin') {
-                    $user['role'] = 'Superadmin';
-                    try {
-                        $pdo->prepare("UPDATE users SET role='Superadmin' WHERE id_user = ?")->execute([$user['id_user']]);
-                    } catch (Exception $e) {
-                        // ignore if update fails
-                    }
-                }
-                session_regenerate_id(true);
-                $_SESSION['user_id'] = $user['id_user'];
-                $_SESSION['nama'] = $user['nama'];
-                $_SESSION['role'] = $user['role'];
-                $_SESSION['status_jabatan'] = $user['status_jabatan'];
-                $_SESSION['last_activity'] = time();
-
-                // Login Audit
-                $stmt_log = $pdo->prepare("INSERT INTO audit_log (id_user, aktivitas) VALUES (?, 'Login ke sistem')");
-                $stmt_log->execute([$user['id_user']]);
-
-                if ($user['role'] == 'Superadmin') {
-                    header("Location: " . BASE_URL . "/admin/dashboard.php");
+                if ((int) $user['is_active'] !== 1) {
+                    $error = 'Akun ini dinonaktifkan. Hubungi administrator.';
                 } else {
-                    $folder = ($user['role'] === 'direktur_utama') ? 'direksi' : $user['role'];
-                    header("Location: " . BASE_URL . "/{$folder}/dashboard.php");
+                    // legacy conversion: treat old 'admin' users as Superadmin and update DB
+                    if ($user['role'] === 'admin') {
+                        $user['role'] = 'Superadmin';
+                        try {
+                            $pdo->prepare("UPDATE users SET role='Superadmin' WHERE id_user = ?")->execute([$user['id_user']]);
+                        } catch (Exception $e) {
+                            // ignore if update fails
+                        }
+                    }
+                    session_regenerate_id(true);
+                    $_SESSION['user_id'] = $user['id_user'];
+                    $_SESSION['nama'] = $user['nama'];
+                    $_SESSION['role'] = $user['role'];
+                    $_SESSION['status_jabatan'] = $user['status_jabatan'];
+                    $_SESSION['last_activity'] = time();
+
+                    // Login Audit
+                    $stmt_log = $pdo->prepare("INSERT INTO audit_log (id_user, aktivitas) VALUES (?, 'Login ke sistem')");
+                    $stmt_log->execute([$user['id_user']]);
+
+                    if ($user['role'] == 'Superadmin') {
+                        header("Location: " . BASE_URL . "/admin/dashboard.php");
+                    } else {
+                        $folder = ($user['role'] === 'direktur_utama') ? 'direksi' : $user['role'];
+                        header("Location: " . BASE_URL . "/{$folder}/dashboard.php");
+                    }
+                    exit;
                 }
-                exit;
             } else {
                 $error = "Username atau Password salah!";
                 $safeUser = substr(preg_replace('/[^a-zA-Z0-9._@-]/', '', $username), 0, 64);

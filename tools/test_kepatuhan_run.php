@@ -66,7 +66,7 @@ foreach ($mp as $m) {
 // Active user counts per role
 echo "\n-- active users count per role --\n";
 foreach ($roles as $r) {
-    $s = $pdo->prepare("SELECT COUNT(*) FROM users WHERE role = ? AND status_jabatan = 'aktif'");
+    $s = $pdo->prepare("SELECT COUNT(*) FROM users WHERE role = ? AND status_jabatan = 'aktif' AND is_active = 1");
     $s->execute([$r]);
     $c = (int)$s->fetchColumn();
     echo "{$r}: {$c}\n";

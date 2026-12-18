@@ -8,6 +8,15 @@ if (isset($_SERVER['SCRIPT_FILENAME']) && @realpath((string) $_SERVER['SCRIPT_FI
  * Patch skema idempotent — dijalankan tiap request setelah koneksi database.
  * Tidak bergantung pada functions.php (tanpa session).
  */
+function bankKreditEnsureUserActiveColumn(PDO $pdo)
+{
+    $usersTable = $pdo->query("SHOW TABLES LIKE 'users'");
+    if ($usersTable && $usersTable->rowCount() > 0
+        && $pdo->query("SHOW COLUMNS FROM users LIKE 'is_active'")->rowCount() === 0) {
+        $pdo->exec("ALTER TABLE users ADD COLUMN is_active TINYINT(1) NOT NULL DEFAULT 1 AFTER status_jabatan");
+    }
+}
+
 function bankKreditEnsureSchema(PDO $pdo)
 {
     static $done = false;
@@ -21,6 +30,8 @@ function bankKreditEnsureSchema(PDO $pdo)
         if (!$check || $check->rowCount() === 0) {
             return;
         }
+
+        bankKreditEnsureUserActiveColumn($pdo);
 
         $col = $pdo->query("SHOW COLUMNS FROM pengajuan_kredit LIKE 'jenis_pekerjaan'")->rowCount();
         if ($col == 0) {

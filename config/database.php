@@ -46,6 +46,9 @@ try {
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
 
+    require_once __DIR__ . '/../includes/schema_realtime_migrate.php';
+    bankKreditEnsureUserActiveColumn($pdo);
+
     // Migrasi skema idempotent — di-throttle agar tidak membebani setiap request
     $logDir = __DIR__ . '/../logs';
     if (!is_dir($logDir)) {
@@ -63,7 +66,6 @@ try {
     // Gunakan file_put_contents sebagai fallback jika touch() tidak diizinkan oleh server
     $needsRun = !is_file($schemaStamp) || (time() - @filemtime($schemaStamp)) >= $schemaIntervalSec;
     if ($needsRun) {
-        require_once __DIR__ . '/../includes/schema_realtime_migrate.php';
         bankKreditEnsureSchema($pdo);
         // Coba touch() dulu; jika gagal (permission), coba file_put_contents; jika tetap gagal, abaikan saja
         if (!@touch($schemaStamp)) {

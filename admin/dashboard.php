@@ -12,7 +12,7 @@ $pending_kredit = $stmt->fetchColumn();
 $stmt = $pdo->query("SELECT COUNT(*) FROM users");
 $total_users = $stmt->fetchColumn();
 
-$stmt = $pdo->query("SELECT * FROM users WHERE status_jabatan != 'aktif'");
+$stmt = $pdo->query("SELECT * FROM users WHERE status_jabatan != 'aktif' OR is_active = 0");
 $unavailable_users = $stmt->fetchAll();
 
 $page_title = 'Dashboard Admin';
@@ -100,7 +100,7 @@ $page_subtitle = 'Kelola sistem dan pantau aktivitas pengajuan kredit';
                                 <tr>
                                     <td data-label="Nama"><?= htmlspecialchars($u['nama']) ?></td>
                                     <td data-label="Jabatan"><?= htmlspecialchars($u['role']) ?></td>
-                                    <td data-label="Status"><span class="badge badge-danger"><?= strtoupper($u['status_jabatan']) ?></span></td>
+                                    <td data-label="Status"><span class="badge badge-danger"><?= (int) $u['is_active'] === 0 ? 'AKUN NONAKTIF' : strtoupper($u['status_jabatan']) ?></span></td>
                                     <td data-label="Aksi">
                                         <a href="users.php" class="btn btn-secondary btn-sm">Kelola</a>
                                     </td>
