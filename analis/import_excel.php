@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../helpers/AnalisisKreditImporter.php';
+require_once __DIR__ . '/../helpers/PerangkatDesaImporter.php';
 require_once __DIR__ . '/../helpers/PengajuanDocumentService.php';
 requireSameRole('analis');
 
@@ -43,8 +44,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
             $flash_error = 'Data preview tidak ditemukan atau telah disimpan sebelumnya. Silakan unggah file kembali.';
         } else {
             $parsedData = $_SESSION['import_preview_data'];
+            $jenisTemplate = strtoupper(trim((string) ($parsedData['jenis_template'] ?? 'UMUM'))) === 'PERANGKAT_DESA'
+                ? 'PERANGKAT_DESA'
+                : 'UMUM';
             try {
-                $importer = new AnalisisKreditImporter();
+                if ($jenisTemplate === 'PERANGKAT_DESA') {
+                    $importer = new PerangkatDesaImporter();
+                } else {
+                    $importer = new AnalisisKreditImporter();
+                }
                 // Simpan ke database
                 $newId = $importer->saveToDatabase($pdo, $parsedData, (int) $_SESSION['user_id']);
 
@@ -164,8 +172,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
                 $flash_error = 'Gagal memindahkan file upload ke direktori sementara server. Pastikan folder assets/uploads atau sys_get_temp_dir() memiliki izin tulis.';
             } else {
                 try {
-                    $importer = new AnalisisKreditImporter($readPath);
+                    $selectedTemplate = strtoupper(trim((string) ($_POST['jenis_template'] ?? 'UMUM'))) === 'PERANGKAT_DESA'
+                        ? 'PERANGKAT_DESA'
+                        : 'UMUM';
+                    if ($selectedTemplate === 'PERANGKAT_DESA') {
+                        $importer = new PerangkatDesaImporter($readPath);
+                    } else {
+                        $importer = new AnalisisKreditImporter($readPath);
+                    }
                     $parsed = $importer->parse();
+                    if (!isset($parsed['jenis_template'])) {
+                        $parsed['jenis_template'] = $selectedTemplate;
+                    }
                     $valResult = $importer->validate($parsed, $pdo);
 
                     $preview_data = $parsed;
@@ -500,6 +518,23 @@ $recentImports = $stmtHist->fetchAll(PDO::FETCH_ASSOC);
                         <input type="hidden" name="action" value="upload_excel">
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
 
+                        <div style="margin-bottom: 1.15rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.75rem;">
+                            <label style="display:flex; align-items:flex-start; gap:0.6rem; padding:0.85rem 1rem; border:1.5px solid #cbd5e1; border-radius:8px; background:#f8fafc; cursor:pointer;">
+                                <input type="radio" name="jenis_template" value="UMUM" checked style="margin-top:0.2rem;">
+                                <span>
+                                    <strong style="display:block; color:#1e293b; font-size:0.95rem;">Jalur Master Umum (UMUM)</strong>
+                                    <small style="color:#64748b; font-size:0.8rem;">Proses &amp; rumus analisa neraca/usaha Umum yang sudah berjalan.</small>
+                                </span>
+                            </label>
+                            <label style="display:flex; align-items:flex-start; gap:0.6rem; padding:0.85rem 1rem; border:1.5px solid #0ea5e9; border-radius:8px; background:#f0f9ff; cursor:pointer;">
+                                <input type="radio" name="jenis_template" value="PERANGKAT_DESA" style="margin-top:0.2rem;">
+                                <span>
+                                    <strong style="display:block; color:#0369a1; font-size:0.95rem;">Jalur Master Perangkat Desa / PPPK</strong>
+                                    <small style="color:#0284c7; font-size:0.8rem;">Pembacaan khusus: RC dari Sisa Gaji &amp; Angsuran dari Angsuran Perbulan (Catatan Komite).</small>
+                                </span>
+                            </label>
+                        </div>
+
                         <div class="upload-dropzone" id="dropzone" onclick="document.getElementById('excelFileInput').click();">
                             <input type="file" id="excelFileInput" name="excel_file" accept=".xlsx,.xls" onchange="handleFileSelect(this)">
                             <div class="upload-icon">
@@ -526,11 +561,19 @@ $recentImports = $stmtHist->fetchAll(PDO::FETCH_ASSOC);
                         <div>
                             <h3 style="margin: 0 0 0.35rem 0; font-size: 1.25rem; color: #1b365d;">
                                 Verifikasi Data Import: <?= htmlspecialchars($preview_data['nasabah']['nama_debitur'] ?? 'Tanpa Nama') ?>
+                                <?php $prevTemplate = strtoupper((string) ($preview_data['jenis_template'] ?? 'UMUM')); ?>
+                                <span style="font-size:0.75rem; padding:0.2rem 0.55rem; border-radius:6px; vertical-align:middle; margin-left:0.4rem; <?= $prevTemplate === 'PERANGKAT_DESA' ? 'background:#e0f2fe; color:#0369a1;' : 'background:#f1f5f9; color:#334155;' ?>">
+                                    Template: <?= htmlspecialchars($prevTemplate) ?>
+                                </span>
                             </h3>
                             <span style="font-size: 0.85rem; color: #64748b;">
                                 NIK: <?= htmlspecialchars($preview_data['nasabah']['nik'] ?? '-') ?> &bull; 
                                 Plafon: Rp <?= number_format(SimpleXlsxReader::parseCurrencyValue($preview_data['pinjaman']['plafon_pengajuan'] ?? 0), 0, ',', '.') ?> &bull; 
                                 Agunan: <?= count($preview_data['agunan'] ?? []) ?> Objek
+                                <?php if ($prevTemplate === 'PERANGKAT_DESA'): ?>
+                                    &bull; <strong>Sisa Gaji (RC):</strong> Rp <?= number_format((float) ($preview_data['keuangan']['repayment_capacity'] ?? 0), 0, ',', '.') ?>
+                                    &bull; <strong>Angsuran/Bln:</strong> Rp <?= number_format((float) ($preview_data['pinjaman']['angsuran_total_estimasi'] ?? 0), 0, ',', '.') ?>
+                                <?php endif; ?>
                             </span>
                         </div>
                         <div>

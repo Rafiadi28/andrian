@@ -38,6 +38,11 @@ function bankKreditEnsureSchema(PDO $pdo)
             $pdo->exec("ALTER TABLE pengajuan_kredit ADD COLUMN jenis_pekerjaan VARCHAR(32) NULL DEFAULT 'umum' COMMENT 'umum|pppk|perangkat_desa|kpr|kretamas|cashcolateral' AFTER pekerjaan");
         }
 
+        $colTemplate = $pdo->query("SHOW COLUMNS FROM pengajuan_kredit LIKE 'jenis_template'")->rowCount();
+        if ($colTemplate == 0) {
+            $pdo->exec("ALTER TABLE pengajuan_kredit ADD COLUMN jenis_template VARCHAR(32) NOT NULL DEFAULT 'UMUM' COMMENT 'UMUM|PERANGKAT_DESA' AFTER jenis_pekerjaan");
+        }
+
         // Add ID Nasabah, NPWP, NIB
         $colIdNasabah = $pdo->query("SHOW COLUMNS FROM pengajuan_kredit LIKE 'id_nasabah'")->rowCount();
         if ($colIdNasabah == 0) {

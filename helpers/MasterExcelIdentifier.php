@@ -5,6 +5,7 @@ if (isset($_SERVER['SCRIPT_FILENAME']) && @realpath((string) $_SERVER['SCRIPT_FI
 }
 
 require_once __DIR__ . '/AnalisisKreditImporter.php';
+require_once __DIR__ . '/PerangkatDesaImporter.php';
 require_once __DIR__ . '/PengajuanDocumentService.php';
 require_once __DIR__ . '/../includes/functions.php';
 
@@ -117,6 +118,93 @@ class MasterExcelIdentifier
             'jenis_kredit' => strtoupper($jenisKredit),
             'nama_analis' => $namaAnalis !== '' ? $namaAnalis : '-',
             'nama_file_master' => $originalName !== '' ? basename($originalName) : basename($filePath),
+            'jenis_template' => 'UMUM',
+            'parsed_data' => $parsed,
+        ];
+    }
+
+    /**
+     * Ekstrak ID & data identitas verifikasi khusus file MASTER Excel Perangkat Desa / PPPK.
+     */
+    public static function extractFromPerangkatDesaFile(string $filePath, string $originalName = ''): array
+    {
+        if (!is_file($filePath) || filesize($filePath) <= 0) {
+            return ['ok' => false, 'message' => 'File MASTER Excel Perangkat Desa/PPPK tidak ditemukan atau kosong.'];
+        }
+
+        try {
+            $importer = new PerangkatDesaImporter($filePath);
+            $parsed = $importer->parse();
+        } catch (Throwable $e) {
+            return [
+                'ok' => false,
+                'message' => 'Gagal membaca file MASTER Excel Perangkat Desa/PPPK: ' . $e->getMessage(),
+            ];
+        }
+
+        $nasabah = $parsed['nasabah'] ?? [];
+        $pinjaman = $parsed['pinjaman'] ?? [];
+        $komite = $parsed['catatan_komite'] ?? [];
+
+        if (empty($komite['found_sheet'])) {
+            return [
+                'ok' => false,
+                'message' => 'Sheet CATATAN KOMITE tidak ditemukan pada file Excel Perangkat Desa/PPPK.',
+            ];
+        }
+
+        $nik = preg_replace('/[^\d]/', '', (string) ($nasabah['nik'] ?? ''));
+        $rawId = trim((string) ($nasabah['id_nasabah'] ?? ''));
+        $idSource = 'MASTER NASABAH / DATA AWAL NASABAH';
+        $idCheck = self::validateIdFormat($rawId);
+
+        if (!$idCheck['ok'] && $nik !== '' && $nik !== '0') {
+            $nikCheck = self::validateIdFormat($nik);
+            if ($nikCheck['ok']) {
+                $idCheck = $nikCheck;
+                $idSource = 'NO KTP (DATA AWAL NASABAH)';
+            }
+        }
+
+        $namaDebitur = trim((string) ($nasabah['nama_debitur'] ?? ''));
+        if ($namaDebitur === '' || $namaDebitur === '0') {
+            return [
+                'ok' => false,
+                'message' => 'Nama debitur pada file Excel Perangkat Desa/PPPK kosong atau belum diisi.',
+            ];
+        }
+
+        // Fallback ID jika tidak ada Nasabah ID maupun NIK: gunakan slug nama + plafon
+        if (!$idCheck['ok']) {
+            $fallbackId = 'PD-' . substr(strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $namaDebitur)), 0, 12);
+            if (strlen($fallbackId) >= 4) {
+                $idCheck = ['ok' => true, 'id' => $fallbackId, 'message' => 'OK'];
+                $idSource = 'AUTO (NAMA DEBITUR)';
+            } else {
+                return [
+                    'ok' => false,
+                    'message' => 'ID Pengajuan / Nasabah ID maupun NO KTP pada file Excel Perangkat Desa/PPPK kosong atau tidak valid.',
+                ];
+            }
+        }
+
+        $plafond = SimpleXlsxReader::parseCurrencyValue($pinjaman['plafon_pengajuan'] ?? 0);
+        $jenisKredit = trim((string) ($pinjaman['jenis_pinjaman'] ?? 'KREDIT PERANGKAT DESA / PPPK'));
+        $namaAnalis = trim((string) ($nasabah['nama_analis'] ?? ''));
+
+        return [
+            'ok' => true,
+            'master_id' => $idCheck['id'],
+            'id_source' => $idSource,
+            'nama_debitur' => strtoupper($namaDebitur),
+            'nik' => $nik,
+            'plafond' => (float) $plafond,
+            'jenis_kredit' => strtoupper($jenisKredit),
+            'nama_analis' => $namaAnalis !== '' ? $namaAnalis : '-',
+            'nama_file_master' => $originalName !== '' ? basename($originalName) : basename($filePath),
+            'jenis_template' => 'PERANGKAT_DESA',
+            'sisa_gaji' => (float) ($komite['sisa_gaji'] ?? 0),
+            'angsuran_perbulan' => (float) ($komite['angsuran_perbulan'] ?? 0),
             'parsed_data' => $parsed,
         ];
     }

@@ -61,8 +61,14 @@ if (
     exit;
 }
 
+$jenisTemplate = strtoupper(trim((string) ($_POST['jenis_template'] ?? ($staged['jenis_template'] ?? 'UMUM')))) === 'PERANGKAT_DESA'
+    ? 'PERANGKAT_DESA'
+    : 'UMUM';
+
 // Re-validasi ID dan data dari file MASTER Excel di server (never trust client)
-$extracted = MasterExcelIdentifier::extractFromFile($masterSourcePath, $masterOrigName);
+$extracted = $jenisTemplate === 'PERANGKAT_DESA'
+    ? MasterExcelIdentifier::extractFromPerangkatDesaFile($masterSourcePath, $masterOrigName)
+    : MasterExcelIdentifier::extractFromFile($masterSourcePath, $masterOrigName);
 if (!$extracted['ok']) {
     if (!$isUploadedTmpMaster && is_file($masterSourcePath)) {
         @unlink($masterSourcePath);
@@ -87,24 +93,36 @@ if (!$dbMatch['allowed']) {
 try {
     // 1. Buat pengajuan baru atau gunakan pengajuan yang sudah ada
     if ($dbMatch['mode'] === 'new') {
-        $importer = new AnalisisKreditImporter();
+        if ($jenisTemplate === 'PERANGKAT_DESA') {
+            $importer = new PerangkatDesaImporter();
+        } else {
+            $importer = new AnalisisKreditImporter();
+        }
         $idPengajuan = $importer->saveToDatabase($pdo, $extracted['parsed_data'], $userId);
-        // Pastikan id_nasabah terisi sesuai ID dari MASTER Excel
-        $pdo->prepare("UPDATE pengajuan_kredit SET id_nasabah = ? WHERE id_pengajuan = ?")
-            ->execute([$extracted['master_id'], $idPengajuan]);
+        // Pastikan id_nasabah & jenis_template terisi sesuai MASTER Excel
+        $pdo->prepare("UPDATE pengajuan_kredit SET id_nasabah = ?, jenis_template = ? WHERE id_pengajuan = ?")
+            ->execute([$extracted['master_id'], $jenisTemplate, $idPengajuan]);
         $nomorPengajuan = ensureNomorPengajuan($pdo, $idPengajuan);
         recordPengajuanStatusHistory(
             $pdo,
             $idPengajuan,
             $userId,
             $userRole,
-            'Membuat paket pengajuan dari MASTER Excel (ID: ' . $extracted['master_id'] . ')',
+            'Membuat paket pengajuan dari MASTER Excel ' . $jenisTemplate . ' (ID: ' . $extracted['master_id'] . ')',
             'Draft',
             'Nama Debitur: ' . $extracted['nama_debitur']
         );
     } else {
         $idPengajuan = (int) $dbMatch['pengajuan']['id_pengajuan'];
         $nomorPengajuan = ensureNomorPengajuan($pdo, $idPengajuan);
+        if ($jenisTemplate === 'PERANGKAT_DESA') {
+            $komiteUpd = $extracted['parsed_data']['catatan_komite'] ?? [];
+            $rcUpd = (float) ($komiteUpd['sisa_gaji'] ?? 0);
+            $angUpd = (float) ($komiteUpd['angsuran_perbulan'] ?? 0);
+            $stUpd = ($angUpd > 0) ? (($rcUpd >= $angUpd) ? 'LAYAK' : 'TIDAK LAYAK') : (($rcUpd > 0) ? 'LAYAK' : 'TIDAK LAYAK');
+            $pdo->prepare("UPDATE pengajuan_kredit SET jenis_template = 'PERANGKAT_DESA', repayment_capacity = ?, repayment_capacity_dihitung = ?, angsuran_diajukan = ?, status_kelayakan = ? WHERE id_pengajuan = ?")
+                ->execute([$rcUpd, $rcUpd, $angUpd, $stUpd, $idPengajuan]);
+        }
     }
 
     // 2. Simpan MASTER Excel ke folder MASTER (dengan versioning, tidak menimpa versi lama)

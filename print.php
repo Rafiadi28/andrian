@@ -165,6 +165,7 @@ $loan_amount = floatval($data['jumlah_kredit'] ?? 0);
 $jangka_waktu = max(1, intval($data['jangka_waktu'] ?? 12));
 $suku_bunga = floatval($data['suku_bunga'] ?? 0);
 $sistem_angsuran_norm = sinkronkanSistemAngsuranDariMasterExcel($pdo, $data);
+$jenis_template_print = getPengajuanJenisTemplate($data);
 $angsuranCalc = hitungAngsuranKredit(
     $loan_amount,
     $suku_bunga,
@@ -183,7 +184,15 @@ $usahaPrintEval = hitungAnalisisUsahaDanRepayment(array_merge($data, [
     'angsuran_diajukan' => $monthly_installment,
 ]), $pdo);
 
-if (($jenis_pek) === 'perangkat_desa' || ($jenis_pek) === 'pppk') {
+if ($jenis_template_print === 'PERANGKAT_DESA') {
+    // Jalur khusus PERANGKAT_DESA: RC dari Sisa Gaji Catatan Komite, Angsuran dari Angsuran Perbulan Catatan Komite
+    $remaining_capacity = floatval($data['repayment_capacity'] ?? 0);
+    $monthly_income = floatval($data['omset_per_bulan'] ?? 0) + floatval($data['pendapatan_lain'] ?? 0);
+    if ($monthly_income <= 0) {
+        $monthly_income = $remaining_capacity;
+    }
+    $monthly_expense = floatval($data['total_pengeluaran_tetap'] ?? 0);
+} elseif (($jenis_pek) === 'perangkat_desa' || ($jenis_pek) === 'pppk') {
     $monthly_income = floatval($data['omset_per_bulan'] ?? 0) + floatval($data['pendapatan_lain'] ?? 0);
     $monthly_expense = floatval($data['total_pengeluaran_tetap'] ?? 0);
     $remaining_capacity = floatval($data['repayment_capacity'] ?? max(0, $monthly_income - $monthly_expense - $monthly_installment));
@@ -461,7 +470,7 @@ $nomor_dokumen = 'NK.' . str_pad((string)($data['id_pengajuan'] ?? '0'), 5, '0',
 $pengajuan_label = 'Pengajuan_' . strtoupper(str_replace(' ', '_', $data['nama_lengkap'] ?? $data['nama_debitur'] ?? 'UNKNOWN')) . '_' . (!empty($data['tanggal_analisa']) ? date('Ymd', strtotime((string)$data['tanggal_analisa'])) : date('Ymd'));
 
 $jenis_pek = $data['jenis_pekerjaan'] ?? 'umum';
-$is_pegawai = in_array($jenis_pek, ['pppk', 'perangkat_desa'], true);
+$is_pegawai = in_array($jenis_pek, ['pppk', 'perangkat_desa'], true) || $jenis_template_print === 'PERANGKAT_DESA';
 
 // Hitung usia tepat berdasarkan tanggal_lahir & tanggal_analisa (single source of truth)
 $usiaObjPrint = hitungUsiaPadaTanggal($data['tanggal_lahir'] ?? '', $data['tanggal_analisa'] ?? null);
@@ -1491,8 +1500,8 @@ foreach ($signature_roles as $sig) {
                 <td style="text-align:right;">Rp <?= number_format((float)$monthly_expense, 0, ',', '.') ?></td>
             </tr>
             <tr>
-                <td>Repayment Capacity vs Angsuran</td>
-                <td style="text-align:right;">Rp <?= number_format((float)$remaining_capacity, 0, ',', '.') ?> / Angsuran: Rp <?= number_format((float)$monthly_installment, 0, ',', '.') ?></td>
+                <td><?= $jenis_template_print === 'PERANGKAT_DESA' ? '<strong>Repayment Capacity (Sisa Gaji Catatan Komite) vs Angsuran Perbulan</strong>' : 'Repayment Capacity vs Angsuran' ?></td>
+                <td style="text-align:right; font-weight:700; color:<?= $remaining_capacity >= $monthly_installment ? '#15803d' : '#b91c1c' ?>;">Rp <?= number_format((float)$remaining_capacity, 0, ',', '.') ?> / Angsuran: Rp <?= number_format((float)$monthly_installment, 0, ',', '.') ?></td>
             </tr>
             <?php endif; ?>
             <?php if (!empty($usahaPrintEval['validasi_catatan'])): ?>
@@ -1728,7 +1737,7 @@ foreach ($signature_roles as $sig) {
                 <td><strong><?= ($remaining_capacity >= $monthly_installment) ? 'LAYAK' : 'TIDAK LAYAK' ?></strong></td>
             </tr>
             <tr>
-                <th>Repayment Capacity</th>
+                <th><?= $jenis_template_print === 'PERANGKAT_DESA' ? 'Repayment Capacity (Sisa Gaji Komite)' : 'Repayment Capacity' ?></th>
                 <td>Rp <?= number_format((float)$remaining_capacity, 0, ',', '.') ?> / Angsuran (<?= htmlspecialchars($sistem_angsuran_norm) ?>): Rp <?= number_format((float)($monthly_installment ?? 0), 0, ',', '.') ?></td>
             </tr>
             <tr>

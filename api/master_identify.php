@@ -90,7 +90,13 @@ if (!@move_uploaded_file($file['tmp_name'], $stagedPath)) {
     exit;
 }
 
-$extracted = MasterExcelIdentifier::extractFromFile($stagedPath, $origName);
+$jenisTemplate = strtoupper(trim((string) ($_POST['jenis_template'] ?? 'UMUM'))) === 'PERANGKAT_DESA'
+    ? 'PERANGKAT_DESA'
+    : 'UMUM';
+
+$extracted = $jenisTemplate === 'PERANGKAT_DESA'
+    ? MasterExcelIdentifier::extractFromPerangkatDesaFile($stagedPath, $origName)
+    : MasterExcelIdentifier::extractFromFile($stagedPath, $origName);
 if (!$extracted['ok']) {
     @unlink($stagedPath);
     unset($_SESSION['uf_master_preview']);
@@ -127,6 +133,7 @@ $_SESSION['uf_master_preview'] = [
     'staged_path' => $stagedPath,
     'original_name' => $origName,
     'file_size' => (int) $file['size'],
+    'jenis_template' => $jenisTemplate,
     'extracted' => $extracted,
     'created_at' => time(),
 ];
@@ -152,5 +159,10 @@ echo json_encode([
         'jenis_kredit' => $extracted['jenis_kredit'],
         'nama_analis' => $extracted['nama_analis'],
         'nama_file_master' => $extracted['nama_file_master'],
+        'jenis_template' => $jenisTemplate,
+        'sisa_gaji' => $extracted['sisa_gaji'] ?? null,
+        'sisa_gaji_formatted' => isset($extracted['sisa_gaji']) ? formatRupiah($extracted['sisa_gaji']) : null,
+        'angsuran_perbulan' => $extracted['angsuran_perbulan'] ?? null,
+        'angsuran_perbulan_formatted' => isset($extracted['angsuran_perbulan']) ? formatRupiah($extracted['angsuran_perbulan']) : null,
     ],
 ]);

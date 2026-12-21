@@ -171,6 +171,23 @@ $page_actions = $data
                     <?php endif; ?>
                 </div>
 
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:0.75rem; margin-top:0.85rem;">
+                    <label style="display:flex; align-items:flex-start; gap:0.55rem; padding:0.75rem 0.9rem; border:1.5px solid #cbd5e1; border-radius:8px; background:#f8fafc; cursor:pointer;">
+                        <input type="radio" name="uf_jenis_template" value="UMUM" checked style="margin-top:0.2rem;">
+                        <span>
+                            <strong style="display:block; font-size:0.86rem; color:#0f172a;">Jalur Master Umum (UMUM)</strong>
+                            <small style="color:#64748b; font-size:0.76rem;">Pembacaan &amp; rumus Neraca/Usaha Umum (proses lama).</small>
+                        </span>
+                    </label>
+                    <label style="display:flex; align-items:flex-start; gap:0.55rem; padding:0.75rem 0.9rem; border:1.5px solid #0ea5e9; border-radius:8px; background:#f0f9ff; cursor:pointer;">
+                        <input type="radio" name="uf_jenis_template" value="PERANGKAT_DESA" style="margin-top:0.2rem;">
+                        <span>
+                            <strong style="display:block; font-size:0.86rem; color:#0369a1;">Jalur Master Perangkat Desa / PPPK</strong>
+                            <small style="color:#0284c7; font-size:0.76rem;">RC dari Sisa Gaji &amp; Angsuran dari Angsuran Perbulan (Catatan Komite).</small>
+                        </span>
+                    </label>
+                </div>
+
                 <div class="uf-upload-grid">
                     <div class="uf-dropzone">
                         <label for="ufMasterInput">1. File MASTER Excel (.xlsx / .xls) <span style="color:#dc2626;">*Wajib untuk identifikasi</span></label>
@@ -231,6 +248,18 @@ $page_actions = $data
                         <div class="uf-kv">
                             <span>Jumlah Dokumen &amp; Foto</span>
                             <strong id="pvJumlahDokumen">0 file</strong>
+                        </div>
+                        <div class="uf-kv">
+                            <span>Jenis Template</span>
+                            <strong id="pvJenisTemplate">UMUM</strong>
+                        </div>
+                        <div class="uf-kv" id="pvKomiteRcWrap" style="display:none;">
+                            <span>Sisa Gaji / RC (Catatan Komite)</span>
+                            <strong id="pvKomiteRc" style="color:#0369a1;">-</strong>
+                        </div>
+                        <div class="uf-kv" id="pvKomiteAngsuranWrap" style="display:none;">
+                            <span>Angsuran Perbulan (Catatan Komite)</span>
+                            <strong id="pvKomiteAngsuran" style="color:#0369a1;">-</strong>
                         </div>
                     </div>
 
@@ -394,17 +423,24 @@ $page_actions = $data
             document.getElementById('pvJumlahDokumen').textContent = parts.length ? parts.join(' • ') : '0 file';
         }
 
+        function getSelectedTemplate() {
+            const checked = document.querySelector('input[name="uf_jenis_template"]:checked');
+            return checked ? checked.value : 'UMUM';
+        }
+
         function identifyMasterFile(file) {
             if (!file) return;
             hideAlert();
             previewBox.style.display = 'none';
             currentPreviewToken = '';
 
+            const tpl = getSelectedTemplate();
             const fd = new FormData();
             fd.append('csrf_token', CSRF);
+            fd.append('jenis_template', tpl);
             fd.append('master_excel', file);
 
-            showAlert('Membaca dan memvalidasi ID dari MASTER Excel...', true);
+            showAlert('Membaca dan memvalidasi ID dari MASTER Excel (' + tpl + ')...', true);
 
             fetch('../api/master_identify.php', { method: 'POST', body: fd })
                 .then(r => r.json())
@@ -422,6 +458,18 @@ $page_actions = $data
                     document.getElementById('pvJenisKredit').textContent = idf.jenis_kredit || '-';
                     document.getElementById('pvNamaAnalis').textContent = idf.nama_analis || '-';
                     document.getElementById('pvNamaFileMaster').textContent = idf.nama_file_master || '-';
+                    document.getElementById('pvJenisTemplate').textContent = idf.jenis_template || tpl;
+                    const rcWrap = document.getElementById('pvKomiteRcWrap');
+                    const angWrap = document.getElementById('pvKomiteAngsuranWrap');
+                    if ((idf.jenis_template || tpl) === 'PERANGKAT_DESA') {
+                        rcWrap.style.display = 'block';
+                        angWrap.style.display = 'block';
+                        document.getElementById('pvKomiteRc').textContent = idf.sisa_gaji_formatted || '-';
+                        document.getElementById('pvKomiteAngsuran').textContent = idf.angsuran_perbulan_formatted || '-';
+                    } else {
+                        rcWrap.style.display = 'none';
+                        angWrap.style.display = 'none';
+                    }
 
                     const badge = document.getElementById('ufPreviewModeBadge');
                     if (d.mode === 'new') {
@@ -487,6 +535,7 @@ $page_actions = $data
             const fd = new FormData();
             fd.append('csrf_token', CSRF);
             fd.append('preview_token', currentPreviewToken);
+            fd.append('jenis_template', getSelectedTemplate());
 
             const folderFiles = folderInput.files;
             if (folderFiles && folderFiles.length > 0) {

@@ -1280,8 +1280,19 @@ function normalizeSistemAngsuran(?string $raw, string $jenisPinjaman = '', strin
 }
 
 /**
+ * Ambil penanda jenis template pengajuan ('UMUM' atau 'PERANGKAT_DESA').
+ * Kompatibel dengan data lama (default 'UMUM').
+ */
+function getPengajuanJenisTemplate(array $data): string
+{
+    $tpl = strtoupper(trim((string) ($data['jenis_template'] ?? 'UMUM')));
+    return $tpl === 'PERANGKAT_DESA' ? 'PERANGKAT_DESA' : 'UMUM';
+}
+
+/**
  * Sinkronkan sistem angsuran ke CATATAN KOMITE pada MASTER Excel (cetak, detail, form).
  * Jika Excel menyatakan FLAT/TEMPO/ANUITAS, DB dan angsuran dihitung ulang agar sama dengan hasil cetak.
+ * Untuk template PERANGKAT_DESA, gunakan jalur terpisah: Sisa Gaji & Angsuran Perbulan dari CATATAN KOMITE.
  */
 function sinkronkanSistemAngsuranDariMasterExcel(PDO $pdo, array &$data): string
 {
@@ -1289,6 +1300,68 @@ function sinkronkanSistemAngsuranDariMasterExcel(PDO $pdo, array &$data): string
     $jenis = (string) ($data['jenis_pinjaman'] ?? '');
     $tujuan = (string) ($data['tujuan_kredit'] ?? '');
     $current = normalizeSistemAngsuran($data['sistem_angsuran'] ?? '', $jenis, $tujuan);
+
+    if (getPengajuanJenisTemplate($data) === 'PERANGKAT_DESA') {
+        $komite = null;
+        if ($id > 0) {
+            try {
+                require_once __DIR__ . '/PengajuanDocumentService.php';
+                require_once __DIR__ . '/PerangkatDesaImporter.php';
+                $stmt = $pdo->prepare("
+                    SELECT storage_rel_path
+                    FROM pengajuan_dokumen
+                    WHERE id_pengajuan = ? AND folder_type = 'MASTER' AND is_latest = 1 AND is_deleted = 0
+                    ORDER BY version_number DESC, id_dokumen DESC
+                    LIMIT 1
+                ");
+                $stmt->execute([$id]);
+                $rel = (string) ($stmt->fetchColumn() ?: '');
+                if ($rel !== '') {
+                    $abs = PengajuanDocumentService::resolveStorageAbsPath($rel);
+                    if (is_file($abs)) {
+                        $komite = PerangkatDesaImporter::extractCatatanKomiteFromFile($abs);
+                    }
+                }
+            } catch (Throwable $e) {
+                $komite = null;
+            }
+        }
+
+        $sistem = (!empty($komite['sistem_angsuran']))
+            ? normalizeSistemAngsuran((string) $komite['sistem_angsuran'], $jenis, $tujuan)
+            : $current;
+        $data['sistem_angsuran'] = $sistem;
+
+        $overrideAktif = !empty($data['repayment_override_aktif']);
+        $rcCurrent = (float) ($data['repayment_capacity'] ?? 0);
+        $angsuranCurrent = (float) ($data['angsuran_diajukan'] ?? 0);
+
+        $rcNew = (!$overrideAktif && !empty($komite['sisa_gaji_found']))
+            ? (float) $komite['sisa_gaji']
+            : $rcCurrent;
+        $angsuranNew = (!empty($komite['angsuran_found']) && (float) $komite['angsuran_perbulan'] > 0)
+            ? (float) $komite['angsuran_perbulan']
+            : $angsuranCurrent;
+
+        $statusNew = ($angsuranNew > 0)
+            ? (($rcNew >= $angsuranNew) ? 'LAYAK' : 'TIDAK LAYAK')
+            : (($rcNew > 0) ? 'LAYAK' : 'TIDAK LAYAK');
+
+        $data['repayment_capacity'] = $rcNew;
+        $data['angsuran_diajukan'] = $angsuranNew;
+        $data['status_kelayakan'] = $statusNew;
+
+        if ($id > 0 && ($sistem !== $current || abs($rcNew - $rcCurrent) > 0.5 || abs($angsuranNew - $angsuranCurrent) > 0.5)) {
+            try {
+                $upd = $pdo->prepare("UPDATE pengajuan_kredit SET sistem_angsuran = ?, repayment_capacity = ?, angsuran_diajukan = ?, status_kelayakan = ? WHERE id_pengajuan = ?");
+                $upd->execute([$sistem, $rcNew, $angsuranNew, $statusNew, $id]);
+            } catch (Throwable $e) {
+                // fallback ke nilai yang sudah disinkronkan di $data
+            }
+        }
+
+        return $sistem;
+    }
 
     $detected = ['sistem' => '', 'angsuran' => 0.0, 'sumber' => ''];
     if ($id > 0) {

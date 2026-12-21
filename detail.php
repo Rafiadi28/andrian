@@ -35,6 +35,7 @@ if (!$data) {
 }
 
 sinkronkanSistemAngsuranDariMasterExcel($pdo, $data);
+$jenis_template_detail = getPengajuanJenisTemplate($data);
 
 if (!canAccessPengajuanDetail($data)) {
     http_response_code(403);
@@ -317,7 +318,7 @@ $timeline = $stmt->fetchAll();
                     <table style="width:100%; font-size:0.95rem; border-collapse: separate; border-spacing: 0 0.6rem;">
                         <?php 
                         $jenis_pek = $data['jenis_pekerjaan'] ?? 'umum';
-                        $is_pegawai = in_array($jenis_pek, ['pppk', 'perangkat_desa']);
+                        $is_pegawai = in_array($jenis_pek, ['pppk', 'perangkat_desa']) || $jenis_template_detail === 'PERANGKAT_DESA';
                         ?>
                         <tr>
                             <td style="width:130px; color:#64748B; vertical-align:top;"><?= $is_pegawai ? 'Pekerjaan' : 'Nama Usaha' ?></td>
@@ -480,6 +481,9 @@ $timeline = $stmt->fetchAll();
                             <td style="vertical-align:top; color:#94a3b8;">:</td>
                             <td style="vertical-align:top;">
                                 <strong style="color:#d97706; font-size:1.05rem;"><?= formatRupiah($data['repayment_capacity'] ?? 0) ?></strong>
+                                <?php if ($jenis_template_detail === 'PERANGKAT_DESA'): ?>
+                                    <span style="background:#e0f2fe;color:#0369a1;padding:0.15rem 0.5rem;border-radius:4px;font-size:0.75rem;font-weight:700;margin-left:0.35rem; display:inline-block; vertical-align:middle;">SISA GAJI KOMITE</span>
+                                <?php endif; ?>
                                 <?php if ($repaymentOverride && $repaymentOverride['aktif']): ?>
                                     <span style="background:#fef3c7;color:#92400e;padding:0.15rem 0.5rem;border-radius:4px;font-size:0.75rem;font-weight:700;margin-left:0.35rem; display:inline-block; vertical-align:middle;">OVERRIDE DIREKSI</span>
                                 <?php endif; ?>
@@ -1093,11 +1097,11 @@ $timeline = $stmt->fetchAll();
                     </div>
                     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 0.5rem; font-size: 0.75rem; color: #334155;">
                         <div style="background: rgba(255,255,255,0.5); padding: 0.4rem; border-radius: 3px;">
-                            <span style="color: #065f46; font-weight: 600;">RC (75%):</span><br>
+                            <span style="color: #065f46; font-weight: 600;"><?= $jenis_template_detail === 'PERANGKAT_DESA' ? 'RC (Sisa Gaji Komite):' : 'RC (75%):' ?></span><br>
                             <span style="font-weight: 700;"><?= formatRupiah($repayment_capacity) ?></span>
                         </div>
                         <div style="background: rgba(255,255,255,0.5); padding: 0.4rem; border-radius: 3px;">
-                            <span style="color: #065f46; font-weight: 600;">Angsuran (<?= htmlspecialchars($sistemAngsuranDetail) ?>):</span><br>
+                            <span style="color: #065f46; font-weight: 600;"><?= $jenis_template_detail === 'PERANGKAT_DESA' ? 'Angsuran Perbulan (Komite):' : 'Angsuran (' . htmlspecialchars($sistemAngsuranDetail) . '):' ?></span><br>
                             <span style="font-weight: 700;"><?= formatRupiah($display_angsuran) ?></span>
                         </div>
                         <div style="background: rgba(255,255,255,0.5); padding: 0.4rem; border-radius: 3px;">
