@@ -422,39 +422,39 @@ $roleDisplayTitles = [
 $timeline_roles = $approval_chain_roles;
 $signature_roles = buildPrintSignatureSequence($approval_map_no_kepatuhan, $pejabat_by_role, $roleDisplayTitles);
 
-// Fallback untuk pengajuan draft / belum ada approval: tampilkan rantai pejabat sesuai plafon (kecuali kepatuhan)
-if (empty($signature_roles)) {
-    $fallbackChain = $approval_chain_roles;
-    if (!in_array('analis', $fallbackChain, true)) {
-        array_unshift($fallbackChain, 'analis');
+// Bertahap: Analis yang menginput selalu muncul TTD-nya sejak awal (termasuk draft);
+// pejabat lain (Kasubag Analis, Kabag Kredit, Kadiv Bisnis, Dirut) baru muncul setelah approval 'setuju',
+// dan Kepatuhan tidak dimunculkan di TTD.
+$hasAnalisSig = false;
+foreach ($signature_roles as $sItem) {
+    if (strtolower((string) ($sItem['role'] ?? '')) === 'analis') {
+        $hasAnalisSig = true;
+        break;
     }
-    foreach ($fallbackChain as $fRole) {
-        $fRoleNorm = strtolower(trim((string) $fRole));
-        if ($fRoleNorm === '' || $fRoleNorm === 'kepatuhan') {
-            continue;
-        }
-        $roleInfo = $pejabat_by_role[$fRoleNorm] ?? null;
-        $namaFallback = $roleInfo['nama'] ?? '';
-        if ($fRoleNorm === 'analis' && trim((string) $namaFallback) === '') {
-            $namaFallback = trim((string) ($data['nama_analis'] ?? ($data['nama_input'] ?? 'Analis Kredit')));
-        }
-        if (trim((string) $namaFallback) === '') {
-            $namaFallback = $roleDisplayTitles[$fRoleNorm] ?? ucwords(str_replace('_', ' ', $fRoleNorm));
-        }
-        $signature_roles[] = [
-            'id_pejabat' => $roleInfo['id_pejabat'] ?? null,
-            'role' => $fRoleNorm,
-            'stage_role' => $fRoleNorm,
-            'nama' => $namaFallback,
-            'jabatan' => $roleInfo['jabatan'] ?? ($roleDisplayTitles[$fRoleNorm] ?? ucwords(str_replace('_', ' ', $fRoleNorm))),
-            'tanda_tangan' => $roleInfo['tanda_tangan'] ?? null,
-            'stempel' => $roleInfo['stempel'] ?? null,
-            'approval_entry' => null,
-            'acting_for' => '',
-            'original_role' => $fRoleNorm,
-            'display_title' => $roleDisplayTitles[$fRoleNorm] ?? ($roleInfo['jabatan'] ?? ucwords(str_replace('_', ' ', $fRoleNorm))),
-        ];
+}
+if (!$hasAnalisSig) {
+    $analisInfo = $pejabat_by_role['analis'] ?? null;
+    $analisNama = trim((string) ($analisInfo['nama'] ?? ''));
+    if ($analisNama === '') {
+        $analisNama = trim((string) ($data['nama_analis'] ?? ($data['nama_input'] ?? 'Analis Kredit')));
     }
+    if ($analisNama === '') {
+        $analisNama = 'Analis Kredit';
+    }
+    $analisTgl = !empty($data['submitted_at']) ? $data['submitted_at'] : ($data['tanggal_pengajuan'] ?? null);
+    array_unshift($signature_roles, [
+        'id_pejabat' => $analisInfo['id_pejabat'] ?? null,
+        'role' => 'analis',
+        'stage_role' => 'analis',
+        'nama' => $analisNama,
+        'jabatan' => $analisInfo['jabatan'] ?? ($roleDisplayTitles['analis'] ?? 'Analis Kredit'),
+        'tanda_tangan' => $analisInfo['tanda_tangan'] ?? null,
+        'stempel' => $analisInfo['stempel'] ?? null,
+        'approval_entry' => !empty($analisTgl) ? ['tanggal_approval' => $analisTgl] : null,
+        'acting_for' => '',
+        'original_role' => 'analis',
+        'display_title' => $roleDisplayTitles['analis'] ?? 'Analis Kredit',
+    ]);
 }
 
 $ttd_replacement_note = '';
