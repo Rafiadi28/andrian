@@ -790,6 +790,7 @@ class PerangkatDesaImporter
             'jenis_pekerjaan' => $this->extractTextByLabels($raw, ['JENIS PEKERJAAN', 'PEKERJAAN']),
             'jenis_pinjaman' => $this->extractTextByLabels($raw, ['JENIS PINJAMAN', 'JENIS KREDIT']),
             'tujuan_penggunaan' => $this->extractTextByLabels($raw, ['TUJUAN PENGGUNAAN', 'TUJUAN']),
+            'jaminan' => $this->extractTextByLabels($raw, ['JAMINAN']),
             'pinjaman_ke' => $pinjamanKe,
             'no_sk' => $this->extractTextByLabels($raw, ['NO SK', 'NOMOR SK', 'SK PENGANGKATAN']),
             'tanggal' => $tgl,

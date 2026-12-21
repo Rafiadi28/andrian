@@ -184,6 +184,7 @@ $usahaPrintEval = hitungAnalisisUsahaDanRepayment(array_merge($data, [
     'angsuran_diajukan' => $monthly_installment,
 ]), $pdo);
 
+$komitePrint = [];
 if ($jenis_template_print === 'PERANGKAT_DESA') {
     // Jalur khusus PERANGKAT_DESA: RC dari Sisa Gaji Catatan Komite, Angsuran dari Angsuran Perbulan Catatan Komite
     $remaining_capacity = floatval($data['repayment_capacity'] ?? 0);
@@ -192,6 +193,22 @@ if ($jenis_template_print === 'PERANGKAT_DESA') {
         $monthly_income = $remaining_capacity;
     }
     $monthly_expense = floatval($data['total_pengeluaran_tetap'] ?? 0);
+
+    try {
+        require_once __DIR__ . '/helpers/PengajuanDocumentService.php';
+        require_once __DIR__ . '/helpers/PerangkatDesaImporter.php';
+        $stmtKm = $pdo->prepare("SELECT storage_rel_path FROM pengajuan_dokumen WHERE id_pengajuan = ? AND folder_type = 'MASTER' AND is_latest = 1 AND is_deleted = 0 ORDER BY version_number DESC, id_dokumen DESC LIMIT 1");
+        $stmtKm->execute([$id]);
+        $relKm = (string) ($stmtKm->fetchColumn() ?: '');
+        if ($relKm !== '') {
+            $absKm = PengajuanDocumentService::resolveStorageAbsPath($relKm);
+            if (is_file($absKm)) {
+                $komitePrint = PerangkatDesaImporter::extractCatatanKomiteFromFile($absKm);
+            }
+        }
+    } catch (Throwable $e) {
+        $komitePrint = [];
+    }
 } elseif (($jenis_pek) === 'perangkat_desa' || ($jenis_pek) === 'pppk') {
     $monthly_income = floatval($data['omset_per_bulan'] ?? 0) + floatval($data['pendapatan_lain'] ?? 0);
     $monthly_expense = floatval($data['total_pengeluaran_tetap'] ?? 0);
@@ -1749,6 +1766,77 @@ foreach ($signature_roles as $sig) {
                 <th><?= $jenis_template_print === 'PERANGKAT_DESA' ? 'Repayment Capacity (Sisa Gaji Komite)' : 'Repayment Capacity' ?></th>
                 <td>Rp <?= number_format((float)$remaining_capacity, 0, ',', '.') ?> / Angsuran (<?= htmlspecialchars($sistem_angsuran_norm) ?>): Rp <?= number_format((float)($monthly_installment ?? 0), 0, ',', '.') ?></td>
             </tr>
+            <?php if ($jenis_template_print === 'PERANGKAT_DESA'): ?>
+            <?php
+                $kmTanggal = !empty($komitePrint['tanggal'])
+                    ? date('d/m/Y', strtotime((string)$komitePrint['tanggal']))
+                    : (!empty($data['tanggal_analisa']) ? date('d/m/Y', strtotime((string)$data['tanggal_analisa'])) : '-');
+                $kmJaminan = !empty($komitePrint['jaminan'])
+                    ? (string)$komitePrint['jaminan']
+                    : (!empty($data['jenis_jaminan']) ? strtoupper(str_replace('_', ' ', (string)$data['jenis_jaminan'])) : 'SK/AVALIS');
+                $kmSisaGaji = (!empty($komitePrint['sisa_gaji_found']))
+                    ? (float)$komitePrint['sisa_gaji']
+                    : (float)$remaining_capacity;
+                $kmPengambilanKe = (!empty($komitePrint['pinjaman_ke']) && (int)$komitePrint['pinjaman_ke'] > 0)
+                    ? (int)$komitePrint['pinjaman_ke']
+                    : (int)($data['pinjaman_ke'] ?? 1);
+                $kmTujuan = !empty($komitePrint['tujuan_penggunaan'])
+                    ? (string)$komitePrint['tujuan_penggunaan']
+                    : (!empty($data['tujuan_kredit']) ? (string)$data['tujuan_kredit'] : '-');
+                $kmPlafon = (!empty($komitePrint['plafon']) && (float)$komitePrint['plafon'] > 0)
+                    ? (float)$komitePrint['plafon']
+                    : (float)$loan_amount;
+                $kmJw = (!empty($komitePrint['jangka_waktu']) && (int)$komitePrint['jangka_waktu'] > 0)
+                    ? (int)$komitePrint['jangka_waktu']
+                    : (int)$jangka_waktu;
+                $kmSistem = !empty($komitePrint['sistem_angsuran'])
+                    ? (string)$komitePrint['sistem_angsuran']
+                    : $sistem_angsuran_norm;
+                $kmBunga = (!empty($komitePrint['suku_bunga']) && (float)$komitePrint['suku_bunga'] > 0)
+                    ? (float)$komitePrint['suku_bunga']
+                    : (float)$suku_bunga;
+                $kmAngsuran = (!empty($komitePrint['angsuran_found']) && (float)$komitePrint['angsuran_perbulan'] > 0)
+                    ? (float)$komitePrint['angsuran_perbulan']
+                    : (float)$monthly_installment;
+            ?>
+            <tr>
+                <th>Rincian Catatan Komite</th>
+                <td style="padding:0;">
+                    <table style="width:100%; border-collapse:collapse; font-size:10.5px;">
+                        <tr>
+                            <td style="padding:4px 8px; border-bottom:1px solid #e2e8f0; width:24%; color:#475569;">Tanggal</td>
+                            <td style="padding:4px 8px; border-bottom:1px solid #e2e8f0; width:26%; font-weight:600;"><?= htmlspecialchars($kmTanggal) ?></td>
+                            <td style="padding:4px 8px; border-bottom:1px solid #e2e8f0; width:24%; color:#475569;">Plafon</td>
+                            <td style="padding:4px 8px; border-bottom:1px solid #e2e8f0; width:26%; font-weight:600;">Rp <?= number_format($kmPlafon, 0, ',', '.') ?></td>
+                        </tr>
+                        <tr>
+                            <td style="padding:4px 8px; border-bottom:1px solid #e2e8f0; color:#475569;">Jaminan</td>
+                            <td style="padding:4px 8px; border-bottom:1px solid #e2e8f0; font-weight:600;"><?= htmlspecialchars($kmJaminan) ?></td>
+                            <td style="padding:4px 8px; border-bottom:1px solid #e2e8f0; color:#475569;">Jangka Waktu</td>
+                            <td style="padding:4px 8px; border-bottom:1px solid #e2e8f0; font-weight:600;"><?= (int)$kmJw ?> Bulan</td>
+                        </tr>
+                        <tr>
+                            <td style="padding:4px 8px; border-bottom:1px solid #e2e8f0; color:#475569;">Sisa Gaji</td>
+                            <td style="padding:4px 8px; border-bottom:1px solid #e2e8f0; font-weight:700; color:#0369a1;">Rp <?= number_format($kmSisaGaji, 0, ',', '.') ?></td>
+                            <td style="padding:4px 8px; border-bottom:1px solid #e2e8f0; color:#475569;">Sistem angsuran</td>
+                            <td style="padding:4px 8px; border-bottom:1px solid #e2e8f0; font-weight:600;"><?= htmlspecialchars($kmSistem) ?></td>
+                        </tr>
+                        <tr>
+                            <td style="padding:4px 8px; border-bottom:1px solid #e2e8f0; color:#475569;">Pengambilan ke</td>
+                            <td style="padding:4px 8px; border-bottom:1px solid #e2e8f0; font-weight:600;"><?= (int)$kmPengambilanKe ?></td>
+                            <td style="padding:4px 8px; border-bottom:1px solid #e2e8f0; color:#475569;">Suku bunga</td>
+                            <td style="padding:4px 8px; border-bottom:1px solid #e2e8f0; font-weight:600;"><?= number_format($kmBunga, 2, ',', '.') ?>%</td>
+                        </tr>
+                        <tr>
+                            <td style="padding:4px 8px; color:#475569;">Tujuan penggunaan</td>
+                            <td style="padding:4px 8px; font-weight:600;"><?= htmlspecialchars($kmTujuan) ?></td>
+                            <td style="padding:4px 8px; color:#475569;">Angsuran perbulan</td>
+                            <td style="padding:4px 8px; font-weight:700; color:#0369a1;">Rp <?= number_format($kmAngsuran, 0, ',', '.') ?></td>
+                        </tr>
+                    </table>
+                </td>
+            </tr>
+            <?php endif; ?>
             <tr>
                 <th>Rekomendasi Analis</th>
                 <td>
