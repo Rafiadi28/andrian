@@ -700,6 +700,27 @@ class PerangkatDesaImporter
             'ANGSURAN',
         ]);
 
+        // Jika D18 (#NUM! / kosong), cek sel PEMBULATAN ANGSURAN (kolom M baris 20)
+        if (!$angsuranInfo['found'] || $angsuranInfo['value'] <= 0) {
+            foreach ($raw as $rIdx => $rCells) {
+                if (!is_array($rCells)) {
+                    continue;
+                }
+                foreach ($rCells as $cIdx => $cVal) {
+                    if (stripos((string) $cVal, 'PEMBULATAN ANGSURAN') !== false) {
+                        $cand = trim((string) ($raw[$rIdx + 1][$cIdx] ?? ($raw[$rIdx][$cIdx + 1] ?? ($raw[$rIdx][$cIdx + 2] ?? ''))));
+                        if ($cand !== '' && preg_match('/\d/', $cand) && !preg_match('/^(#|Err:|#VALUE!|#REF!|#N\/A)/i', $cand)) {
+                            $parsedCand = (float) SimpleXlsxReader::parseCurrencyValue($cand);
+                            if ($parsedCand > 0) {
+                                $angsuranInfo = ['found' => true, 'value' => $parsedCand];
+                                break 2;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         $gajiInfo = $this->extractCurrencyByLabels($raw, [
             'GAJI BERSIH',
             'TOTAL GAJI',
@@ -814,10 +835,13 @@ class PerangkatDesaImporter
                     if ($lblClean === '' || ($lblClean !== $n && strpos($lblClean, $n) === false)) {
                         continue;
                     }
-                    // Ambil nilai pertama ke kanan sebelum label lain
+                    // Ambil nilai hanya pada 1-3 kolom tepat di kanan label (hindari melompat ke tabel lain di sebelah kanan)
                     foreach ($cols as $c2) {
                         if ($c2 <= $c) {
                             continue;
+                        }
+                        if ($c2 > $c + 3) {
+                            break;
                         }
                         $v = trim((string) ($cells[$c2] ?? ''));
                         if ($v === '' || $v === ':' || $v === '=') {
@@ -827,6 +851,10 @@ class PerangkatDesaImporter
                             return ['found' => true, 'value' => 0.0];
                         }
                         if (preg_match('/^(#|Err:|#VALUE!|#REF!|#N\/A)/i', $v)) {
+                            continue;
+                        }
+                        // Tolak nilai berformat satuan waktu/jumlah (mis. "9 TAHUN", "60 BULAN")
+                        if (preg_match('/\b(TAHUN|THN|BULAN|BLN|HARI|ORANG)\b/i', $v)) {
                             continue;
                         }
                         // Pastikan bukan label teks tanpa angka
@@ -861,8 +889,11 @@ class PerangkatDesaImporter
                         if ($c2 <= $c) {
                             continue;
                         }
+                        if ($c2 > $c + 4) {
+                            break;
+                        }
                         $v = trim((string) ($cells[$c2] ?? ''));
-                        if ($v === '' || $v === ':' || $v === '-' || $v === '0') {
+                        if ($v === '' || $v === ':' || $v === '-' || $v === '0' || preg_match('/^(#|Err:|#VALUE!|#REF!|#N\/A)/i', $v)) {
                             continue;
                         }
                         return $v;

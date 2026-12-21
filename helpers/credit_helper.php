@@ -1339,9 +1339,23 @@ function sinkronkanSistemAngsuranDariMasterExcel(PDO $pdo, array &$data): string
         $rcNew = (!$overrideAktif && !empty($komite['sisa_gaji_found']))
             ? (float) $komite['sisa_gaji']
             : $rcCurrent;
-        $angsuranNew = (!empty($komite['angsuran_found']) && (float) $komite['angsuran_perbulan'] > 0)
-            ? (float) $komite['angsuran_perbulan']
-            : $angsuranCurrent;
+        if (!empty($komite['angsuran_found']) && (float) ($komite['angsuran_perbulan'] ?? 0) > 0) {
+            $angsuranNew = (float) $komite['angsuran_perbulan'];
+        } else {
+            // Jika angsuran tersimpan rusak (mis. 9 dari "9 TAHUN") atau <= 0, hitung fallback dari plafon/tenor/bunga
+            $plafon = (float) ($data['jumlah_kredit'] ?? 0);
+            $bunga = (float) ($data['suku_bunga'] ?? 0);
+            $tenor = max(1, (int) ($data['jangka_waktu'] ?? 12));
+            $tempo = max(1, (int) ($data['jangka_tempo'] ?? 1));
+            $grace = (int) ($data['grace_period'] ?? 0);
+            if ($angsuranCurrent < 1000 && $plafon > 0) {
+                $angsuranNew = (float) (hitungAngsuranKredit($plafon, $bunga, $tenor, $sistem, $tempo, $grace)['angsuran_bulanan'] ?? 0);
+            } elseif ($angsuranCurrent < 1000) {
+                $angsuranNew = 0.0;
+            } else {
+                $angsuranNew = $angsuranCurrent;
+            }
+        }
 
         $statusNew = ($angsuranNew > 0)
             ? (($rcNew >= $angsuranNew) ? 'LAYAK' : 'TIDAK LAYAK')

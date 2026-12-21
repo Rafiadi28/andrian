@@ -284,9 +284,9 @@ $ltv_ratio = $loan_amount > 0 && $total_collateral > 0 ? ($loan_amount / $total_
 // Risk Level (mengikuti profil risiko / RPC / LTV)
 $risk_level = !empty($data['profil_risiko']) ? strtoupper(trim((string)$data['profil_risiko'])) : 'SEDANG';
 if (empty($data['profil_risiko'])) {
-    if ($remaining_capacity < $monthly_installment || $ltv_ratio > 85) {
+    if ($remaining_capacity < $monthly_installment || ($jenis_template_print !== 'PERANGKAT_DESA' && $ltv_ratio > 85)) {
         $risk_level = 'TINGGI';
-    } elseif ($debt_income_ratio <= 50 && $ltv_ratio <= 65 && $remaining_capacity >= $monthly_installment) {
+    } elseif ($debt_income_ratio <= 50 && ($jenis_template_print === 'PERANGKAT_DESA' || $ltv_ratio <= 65) && $remaining_capacity >= $monthly_installment) {
         $risk_level = 'RENDAH';
     }
 }
@@ -550,6 +550,15 @@ if ($sistem_angsuran_norm === 'ANUITAS') {
 
 // Kelayakan kredit
 $kelayakan_kredit = $scoringPrintEval['keputusan'] ?? (($analisa_6c_total >= 4.0) ? 'LAYAK' : (($analisa_6c_total >= 3.0) ? 'LAYAK DENGAN SYARAT' : 'TIDAK LAYAK'));
+if ($jenis_template_print === 'PERANGKAT_DESA') {
+    $status_pembayaran_komite = ($remaining_capacity > 0 && $remaining_capacity >= $monthly_installment) ? 'LAYAK' : 'TIDAK LAYAK';
+    if ($status_pembayaran_komite === 'TIDAK LAYAK') {
+        $kelayakan_kredit = 'TIDAK LAYAK';
+        if (empty(trim((string) ($rekomendasi_6c ?? ''))) || $rekomendasi_6c === '-' || stripos((string) $rekomendasi_6c, 'Layak Disetujui') !== false) {
+            $rekomendasi_6c = 'Tidak Layak / Perlu Pertimbangan';
+        }
+    }
+}
 
 // Build timeline data including kepatuhan
 $timeline_full_roles = ['analis', 'kasubag_analis', 'kepatuhan', 'kabag_kredit', 'kadiv_bisnis', 'direktur_utama'];
