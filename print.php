@@ -1739,7 +1739,7 @@ foreach ($signature_roles as $sig) {
     <?php endif; ?>
 
     <!-- Kesimpulan Akhir & Rekomendasi -->
-    <div class="section-box">
+    <div class="section-box" style="page-break-inside: avoid;">
         <div class="section-head warning">🔴 Kesimpulan Akhir & Rekomendasi</div>
         <table class="kesimpulan-table">
             <tr>
@@ -1758,11 +1758,11 @@ foreach ($signature_roles as $sig) {
                     </span>
                 </td>
             </tr>
+            <?php if ($jenis_template_print !== 'PERANGKAT_DESA'): ?>
             <tr>
                 <th>Status Kelayakan Pembayaran</th>
                 <td><strong><?= ($remaining_capacity >= $monthly_installment) ? 'LAYAK' : 'TIDAK LAYAK' ?></strong></td>
             </tr>
-            <?php if ($jenis_template_print !== 'PERANGKAT_DESA'): ?>
             <tr>
                 <th>Repayment Capacity</th>
                 <td>Rp <?= number_format((float)$remaining_capacity, 0, ',', '.') ?> / Angsuran (<?= htmlspecialchars($sistem_angsuran_norm) ?>): Rp <?= number_format((float)($monthly_installment ?? 0), 0, ',', '.') ?></td>
@@ -1778,9 +1778,11 @@ foreach ($signature_roles as $sig) {
                 $kmSisaGaji = (!empty($komitePrint['sisa_gaji_found']))
                     ? (float)$komitePrint['sisa_gaji']
                     : (float)$remaining_capacity;
-                $kmPengambilanKe = (!empty($komitePrint['pinjaman_ke']) && (int)$komitePrint['pinjaman_ke'] > 0)
-                    ? (int)$komitePrint['pinjaman_ke']
-                    : (int)($data['pinjaman_ke'] ?? 1);
+                $kmPengambilanKeRaw = (int)($komitePrint['pinjaman_ke'] ?? 0);
+                if ($kmPengambilanKeRaw <= 0) {
+                    $kmPengambilanKeRaw = (int)($data['pinjaman_ke'] ?? 0);
+                }
+                $kmPengambilanKe = $kmPengambilanKeRaw > 0 ? (string)$kmPengambilanKeRaw : '-';
                 $kmTujuan = !empty($komitePrint['tujuan_penggunaan'])
                     ? (string)$komitePrint['tujuan_penggunaan']
                     : (!empty($data['tujuan_kredit']) ? (string)$data['tujuan_kredit'] : '-');
@@ -1801,44 +1803,46 @@ foreach ($signature_roles as $sig) {
                     : (float)$monthly_installment;
             ?>
             <tr>
-                <th>Catatan Komite Kredit</th>
-                <td style="padding:0;">
-                    <table style="width:100%; border-collapse:collapse; font-size:10px; table-layout:fixed;">
+                <td colspan="2" style="padding:0; border-top:1.5px solid #cbd5e1; border-bottom:1.5px solid #cbd5e1;">
+                    <div style="background:#f1f5f9; padding:5px 10px; font-size:10.5px; font-weight:700; color:#1e3a5f; text-transform:uppercase; letter-spacing:0.4px; border-bottom:1px solid #cbd5e1;">
+                        Catatan Komite Kredit (Perangkat Desa / PPPK)
+                    </div>
+                    <table style="width:100%; border-collapse:collapse; font-size:10.5px; table-layout:fixed; line-height:1.35;">
                         <colgroup>
-                            <col style="width:22%;">
-                            <col style="width:28%;">
-                            <col style="width:22%;">
-                            <col style="width:28%;">
+                            <col style="width:20%;">
+                            <col style="width:30%;">
+                            <col style="width:20%;">
+                            <col style="width:30%;">
                         </colgroup>
                         <tr>
-                            <td style="padding:5px 8px; background:#f8fafc; color:#475569; font-weight:600; border-bottom:1px solid #e2e8f0; border-right:1px solid #e2e8f0;">Tanggal</td>
-                            <td style="padding:5px 8px; color:#0f172a; font-weight:600; border-bottom:1px solid #e2e8f0; border-right:1px solid #cbd5e1;"><?= htmlspecialchars($kmTanggal) ?></td>
-                            <td style="padding:5px 8px; background:#f8fafc; color:#475569; font-weight:600; border-bottom:1px solid #e2e8f0; border-right:1px solid #e2e8f0;">Plafon</td>
-                            <td style="padding:5px 8px; color:#0f172a; font-weight:700; border-bottom:1px solid #e2e8f0;">Rp <?= number_format($kmPlafon, 0, ',', '.') ?></td>
+                            <td style="padding:6px 10px; background:#f8fafc; color:#475569; font-weight:600; border-bottom:1px solid #e2e8f0; border-right:1px solid #e2e8f0;">Tanggal</td>
+                            <td style="padding:6px 10px; color:#0f172a; font-weight:600; border-bottom:1px solid #e2e8f0; border-right:1.5px solid #cbd5e1; word-wrap:break-word;"><?= htmlspecialchars($kmTanggal) ?></td>
+                            <td style="padding:6px 10px; background:#f8fafc; color:#475569; font-weight:600; border-bottom:1px solid #e2e8f0; border-right:1px solid #e2e8f0;">Plafon</td>
+                            <td style="padding:6px 10px; color:#0f172a; font-weight:700; border-bottom:1px solid #e2e8f0; word-wrap:break-word;">Rp <?= number_format($kmPlafon, 0, ',', '.') ?></td>
                         </tr>
                         <tr>
-                            <td style="padding:5px 8px; background:#f8fafc; color:#475569; font-weight:600; border-bottom:1px solid #e2e8f0; border-right:1px solid #e2e8f0;">Jaminan</td>
-                            <td style="padding:5px 8px; color:#0f172a; font-weight:600; border-bottom:1px solid #e2e8f0; border-right:1px solid #cbd5e1;"><?= htmlspecialchars($kmJaminan) ?></td>
-                            <td style="padding:5px 8px; background:#f8fafc; color:#475569; font-weight:600; border-bottom:1px solid #e2e8f0; border-right:1px solid #e2e8f0;">Jangka Waktu</td>
-                            <td style="padding:5px 8px; color:#0f172a; font-weight:600; border-bottom:1px solid #e2e8f0;"><?= (int)$kmJw ?> Bulan</td>
+                            <td style="padding:6px 10px; background:#f8fafc; color:#475569; font-weight:600; border-bottom:1px solid #e2e8f0; border-right:1px solid #e2e8f0;">Jaminan</td>
+                            <td style="padding:6px 10px; color:#0f172a; font-weight:600; border-bottom:1px solid #e2e8f0; border-right:1.5px solid #cbd5e1; word-wrap:break-word;"><?= htmlspecialchars($kmJaminan) ?></td>
+                            <td style="padding:6px 10px; background:#f8fafc; color:#475569; font-weight:600; border-bottom:1px solid #e2e8f0; border-right:1px solid #e2e8f0;">Jangka Waktu</td>
+                            <td style="padding:6px 10px; color:#0f172a; font-weight:600; border-bottom:1px solid #e2e8f0; word-wrap:break-word;"><?= (int)$kmJw ?> Bulan</td>
                         </tr>
                         <tr>
-                            <td style="padding:5px 8px; background:#f8fafc; color:#475569; font-weight:600; border-bottom:1px solid #e2e8f0; border-right:1px solid #e2e8f0;">Sisa Gaji</td>
-                            <td style="padding:5px 8px; color:#0369a1; font-weight:700; border-bottom:1px solid #e2e8f0; border-right:1px solid #cbd5e1;">Rp <?= number_format($kmSisaGaji, 0, ',', '.') ?></td>
-                            <td style="padding:5px 8px; background:#f8fafc; color:#475569; font-weight:600; border-bottom:1px solid #e2e8f0; border-right:1px solid #e2e8f0;">Sistem angsuran</td>
-                            <td style="padding:5px 8px; color:#0f172a; font-weight:600; border-bottom:1px solid #e2e8f0;"><?= htmlspecialchars($kmSistem) ?></td>
+                            <td style="padding:6px 10px; background:#f8fafc; color:#475569; font-weight:600; border-bottom:1px solid #e2e8f0; border-right:1px solid #e2e8f0;">Sisa Gaji</td>
+                            <td style="padding:6px 10px; color:#0369a1; font-weight:700; border-bottom:1px solid #e2e8f0; border-right:1.5px solid #cbd5e1; word-wrap:break-word;">Rp <?= number_format($kmSisaGaji, 0, ',', '.') ?></td>
+                            <td style="padding:6px 10px; background:#f8fafc; color:#475569; font-weight:600; border-bottom:1px solid #e2e8f0; border-right:1px solid #e2e8f0;">Sistem Angsuran</td>
+                            <td style="padding:6px 10px; color:#0f172a; font-weight:600; border-bottom:1px solid #e2e8f0; word-wrap:break-word;"><?= htmlspecialchars($kmSistem) ?></td>
                         </tr>
                         <tr>
-                            <td style="padding:5px 8px; background:#f8fafc; color:#475569; font-weight:600; border-bottom:1px solid #e2e8f0; border-right:1px solid #e2e8f0;">Pengambilan ke</td>
-                            <td style="padding:5px 8px; color:#0f172a; font-weight:600; border-bottom:1px solid #e2e8f0; border-right:1px solid #cbd5e1;"><?= (int)$kmPengambilanKe ?></td>
-                            <td style="padding:5px 8px; background:#f8fafc; color:#475569; font-weight:600; border-bottom:1px solid #e2e8f0; border-right:1px solid #e2e8f0;">Suku bunga</td>
-                            <td style="padding:5px 8px; color:#0f172a; font-weight:600; border-bottom:1px solid #e2e8f0;"><?= number_format($kmBunga, 2, ',', '.') ?>% p.a.</td>
+                            <td style="padding:6px 10px; background:#f8fafc; color:#475569; font-weight:600; border-bottom:1px solid #e2e8f0; border-right:1px solid #e2e8f0;">Pengambilan ke</td>
+                            <td style="padding:6px 10px; color:#0f172a; font-weight:600; border-bottom:1px solid #e2e8f0; border-right:1.5px solid #cbd5e1; word-wrap:break-word;"><?= htmlspecialchars($kmPengambilanKe) ?></td>
+                            <td style="padding:6px 10px; background:#f8fafc; color:#475569; font-weight:600; border-bottom:1px solid #e2e8f0; border-right:1px solid #e2e8f0;">Suku Bunga</td>
+                            <td style="padding:6px 10px; color:#0f172a; font-weight:600; border-bottom:1px solid #e2e8f0; word-wrap:break-word;"><?= number_format($kmBunga, 2, ',', '.') ?>% p.a.</td>
                         </tr>
                         <tr>
-                            <td style="padding:5px 8px; background:#f8fafc; color:#475569; font-weight:600; border-right:1px solid #e2e8f0;">Tujuan penggunaan</td>
-                            <td style="padding:5px 8px; color:#0f172a; font-weight:600; border-right:1px solid #cbd5e1;"><?= htmlspecialchars($kmTujuan) ?></td>
-                            <td style="padding:5px 8px; background:#f8fafc; color:#475569; font-weight:600; border-right:1px solid #e2e8f0;">Angsuran perbulan</td>
-                            <td style="padding:5px 8px; color:#0369a1; font-weight:700;">Rp <?= number_format($kmAngsuran, 0, ',', '.') ?></td>
+                            <td style="padding:6px 10px; background:#f8fafc; color:#475569; font-weight:600; border-right:1px solid #e2e8f0;">Tujuan Penggunaan</td>
+                            <td style="padding:6px 10px; color:#0f172a; font-weight:600; border-right:1.5px solid #cbd5e1; word-wrap:break-word;"><?= htmlspecialchars($kmTujuan) ?></td>
+                            <td style="padding:6px 10px; background:#f8fafc; color:#475569; font-weight:600; border-right:1px solid #e2e8f0;">Angsuran Perbulan</td>
+                            <td style="padding:6px 10px; color:#0369a1; font-weight:700; word-wrap:break-word;">Rp <?= number_format($kmAngsuran, 0, ',', '.') ?></td>
                         </tr>
                     </table>
                 </td>

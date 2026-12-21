@@ -836,12 +836,14 @@ class PerangkatDesaImporter
                     if ($lblClean === '' || ($lblClean !== $n && strpos($lblClean, $n) === false)) {
                         continue;
                     }
-                    // Ambil nilai hanya pada 1-3 kolom tepat di kanan label (hindari melompat ke tabel lain di sebelah kanan)
+                    // Ambil nilai hanya pada kolom tepat di kanan label (jika ada ':', hanya cek c+2)
+                    $hasColon = isset($cells[$c + 1]) && trim((string) $cells[$c + 1]) === ':';
+                    $maxCol = $hasColon ? ($c + 2) : ($c + 2);
                     foreach ($cols as $c2) {
                         if ($c2 <= $c) {
                             continue;
                         }
-                        if ($c2 > $c + 3) {
+                        if ($c2 > $maxCol) {
                             break;
                         }
                         $v = trim((string) ($cells[$c2] ?? ''));
@@ -886,11 +888,13 @@ class PerangkatDesaImporter
                     if ($lblClean === '' || ($lblClean !== $n && strpos($lblClean, $n) === false)) {
                         continue;
                     }
+                    $hasColon = isset($cells[$c + 1]) && trim((string) $cells[$c + 1]) === ':';
+                    $maxCol = $hasColon ? ($c + 2) : ($c + 2);
                     foreach ($cols as $c2) {
                         if ($c2 <= $c) {
                             continue;
                         }
-                        if ($c2 > $c + 4) {
+                        if ($c2 > $maxCol) {
                             break;
                         }
                         $v = trim((string) ($cells[$c2] ?? ''));
