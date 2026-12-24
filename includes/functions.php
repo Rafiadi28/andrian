@@ -1952,16 +1952,16 @@ function submitPengajuanKeAtasan(PDO $pdo, int $idPengajuan, int $userId, string
             INSERT INTO approval_kredit (id_pengajuan, id_user, level_approval, keputusan, catatan, master_doc_id, master_version)
             VALUES (?, ?, 'analis', 'setuju', ?, ?, ?)
         ");
-        $log->execute([$id_pengajuan, $userId, $catatan, $masterDocId, $masterVer]);
+        $log->execute([$idPengajuan, $userId, $catatan, $masterDocId, $masterVer]);
 
         recordPengajuanStatusHistory($pdo, $idPengajuan, $userId, $userRole, 'Mengirim ke atasan (' . getRoleDisplay($targetRole) . ')', 'Diajukan', $catatan);
-        auditLog($pdo, $userId, "Mengirim pengajuan {$nomor} (ID: {$id_pengajuan}) ke {$targetRole}");
+        auditLog($pdo, $userId, "Mengirim pengajuan {$nomor} (ID: {$idPengajuan}) ke {$targetRole}");
 
         $nextUsers = get_active_users_for_role($pdo, $targetRole);
         foreach ($nextUsers as $nu) {
             createNotification(
                 $nu['id_user'],
-                $id_pengajuan,
+                $idPengajuan,
                 'submitted',
                 'Pengajuan Baru Masuk (' . $nomor . ')',
                 "Pengajuan kredit {$nomor} a.n {$row['nama_debitur']} (Rp " . number_format((float) $row['jumlah_kredit'], 0, ',', '.') . ") telah dikirim oleh Analis untuk diperiksa.",
