@@ -1386,6 +1386,7 @@ function sinkronkanSistemAngsuranDariMasterExcel(PDO $pdo, array &$data): string
         'keuntungan_bersih_usaha' => 0.0,
         'pendapatan_lain' => 0.0,
         'total_pengeluaran' => 0.0,
+        'profil_risiko' => '',
     ];
     if ($id > 0) {
         try {
@@ -1496,15 +1497,24 @@ function sinkronkanSistemAngsuranDariMasterExcel(PDO $pdo, array &$data): string
         $data['status_kelayakan'] = $statusFinal;
     }
 
+    $profilRisikoStored = strtoupper(trim((string) ($data['profil_risiko'] ?? '')));
+    $profilRisikoExcel = strtoupper(trim((string) ($detected['profil_risiko'] ?? '')));
+    $profilRisikoFinal = $profilRisikoStored;
+    if ($profilRisikoExcel !== '') {
+        $profilRisikoFinal = $profilRisikoExcel;
+        $data['profil_risiko'] = $profilRisikoFinal;
+    }
+
     if ($id > 0 && (
         $sistem !== $current
         || abs($angsuranFinal - $angsuranStored) > 0.5
         || abs($rcFinal - $rcStored) > 0.5
         || $statusFinal !== $statusStored
+        || $profilRisikoFinal !== $profilRisikoStored
     )) {
         try {
-            $upd = $pdo->prepare("UPDATE pengajuan_kredit SET sistem_angsuran = ?, angsuran_diajukan = ?, repayment_capacity = ?, status_kelayakan = ? WHERE id_pengajuan = ?");
-            $upd->execute([$sistem, $angsuranFinal, $rcFinal, $statusFinal, $id]);
+            $upd = $pdo->prepare("UPDATE pengajuan_kredit SET sistem_angsuran = ?, angsuran_diajukan = ?, repayment_capacity = ?, status_kelayakan = ?, profil_risiko = IF(? <> '', ?, profil_risiko) WHERE id_pengajuan = ?");
+            $upd->execute([$sistem, $angsuranFinal, $rcFinal, $statusFinal, $profilRisikoFinal, $profilRisikoFinal, $id]);
         } catch (Throwable $e) {
             // tampilan tetap memakai nilai yang sudah disinkronkan di $data
         }

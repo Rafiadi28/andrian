@@ -136,9 +136,11 @@ try {
             $omzetUpd = (float) ($usahaUpd['omzet_per_bulan'] ?? 0);
             $pendLainUpd = (float) ($keuUpd['pendapatan_lain'] ?? 0);
             $pengUpd = (float) ($keuUpd['total_pengeluaran'] ?? 0);
+            $nasUpd = $extracted['parsed_data']['nasabah'] ?? [];
+            $profilRisikoUpd = strtoupper(trim((string) ($nasUpd['profil_risiko'] ?? '')));
 
             $stUpd = ($angUpd > 0) ? (($rcUpd >= $angUpd) ? 'LAYAK' : 'TIDAK LAYAK') : (($rcUpd > 0) ? 'LAYAK' : 'TIDAK LAYAK');
-            $pdo->prepare("UPDATE pengajuan_kredit SET jenis_template = 'UMUM', jumlah_kredit = IF(? > 0, ?, jumlah_kredit), jangka_waktu = IF(? > 0, ?, jangka_waktu), suku_bunga = IF(? > 0, ?, suku_bunga), sistem_angsuran = IF(? <> '', ?, sistem_angsuran), angsuran_diajukan = IF(? > 0, ?, angsuran_diajukan), omset_per_bulan = IF(? > 0, ?, omset_per_bulan), pendapatan_lain = IF(? > 0, ?, pendapatan_lain), total_pengeluaran_tetap = IF(? > 0, ?, total_pengeluaran_tetap), repayment_capacity = IF(? > 0, ?, repayment_capacity), repayment_capacity_dihitung = IF(? > 0, ?, repayment_capacity_dihitung), status_kelayakan = ? WHERE id_pengajuan = ?")
+            $pdo->prepare("UPDATE pengajuan_kredit SET jenis_template = 'UMUM', jumlah_kredit = IF(? > 0, ?, jumlah_kredit), jangka_waktu = IF(? > 0, ?, jangka_waktu), suku_bunga = IF(? > 0, ?, suku_bunga), sistem_angsuran = IF(? <> '', ?, sistem_angsuran), angsuran_diajukan = IF(? > 0, ?, angsuran_diajukan), omset_per_bulan = IF(? > 0, ?, omset_per_bulan), pendapatan_lain = IF(? > 0, ?, pendapatan_lain), total_pengeluaran_tetap = IF(? > 0, ?, total_pengeluaran_tetap), repayment_capacity = IF(? > 0, ?, repayment_capacity), repayment_capacity_dihitung = IF(? > 0, ?, repayment_capacity_dihitung), profil_risiko = IF(? <> '', ?, profil_risiko), status_kelayakan = ? WHERE id_pengajuan = ?")
                 ->execute([
                     $plafonUpd, $plafonUpd,
                     $jwUpd, $jwUpd,
@@ -150,6 +152,7 @@ try {
                     $pengUpd, $pengUpd,
                     $rcUpd, $rcUpd,
                     $rcUpd, $rcUpd,
+                    $profilRisikoUpd, $profilRisikoUpd,
                     $stUpd,
                     $idPengajuan,
                 ]);

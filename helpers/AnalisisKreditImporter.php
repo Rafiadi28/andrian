@@ -1638,6 +1638,7 @@ class AnalisisKreditImporter
             'keuntungan_bersih_usaha' => 0.0,
             'pendapatan_lain' => 0.0,
             'total_pengeluaran' => 0.0,
+            'profil_risiko' => '',
         ];
         if ($filePath === '' || !is_file($filePath)) {
             return $empty;
@@ -1645,6 +1646,8 @@ class AnalisisKreditImporter
         try {
             $imp = new self($filePath);
             $komite = $imp->detectSistemFromWorkbook();
+            $rawMaster = $imp->reader->hasSheet('MASTER NASABAH') ? $imp->reader->readSheetRaw('MASTER NASABAH') : [];
+            $masterInfo = !empty($rawMaster) ? $imp->extractMasterNasabah($rawMaster) : [];
             $rawAnalisis = $imp->reader->hasSheet('ANALISIS') ? $imp->reader->readSheetRaw('ANALISIS') : [];
             $ringkasanName = $imp->findSheetNameContaining(['RINGKASAN']);
             $rawRingkasan = ($ringkasanName !== null && $ringkasanName !== 'ANALISIS')
@@ -1689,6 +1692,7 @@ class AnalisisKreditImporter
                 'keuntungan_bersih_usaha' => $labaUsaha,
                 'pendapatan_lain' => $pendLain,
                 'total_pengeluaran' => $totPeng,
+                'profil_risiko' => strtoupper(trim((string) ($masterInfo['profil_risiko'] ?? ''))),
             ];
         } catch (Throwable $e) {
             return $empty;
