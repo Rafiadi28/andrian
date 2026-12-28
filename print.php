@@ -215,6 +215,7 @@ if ($jenis_template_print === 'PERANGKAT_DESA') {
     $remaining_capacity = floatval($data['repayment_capacity'] ?? max(0, $monthly_income - $monthly_expense - $monthly_installment));
 } else {
     $omzetUsahaPrint = (float) ($data['omset_per_bulan'] ?? 0);
+    $pendapatanLainPrint = (float) ($data['pendapatan_lain'] ?? 0);
     $hppUsahaPrint = (float) ($data['biaya_bahan_baku'] ?? 0);
     $biayaTkUsahaPrint = (float) ($data['biaya_gaji'] ?? 0);
     $biayaOpsUsahaPrint = (float) ($data['biaya_operasional_usaha'] ?? 0);
@@ -231,10 +232,15 @@ if ($jenis_template_print === 'PERANGKAT_DESA') {
 
     // Gunakan kembali total pengeluaran rutin yang sudah dihitung sekali oleh hitungAnalisisUsahaDanRepayment().
     $monthly_expense = (float) ($usahaPrintEval['total_pengeluaran_rutin'] ?? 0);
-    $pendapatanBersihPrint = $keuntunganUsahaPrint - $monthly_expense;
+    $pendapatanBersihPrint = ($keuntunganUsahaPrint + $pendapatanLainPrint) - $monthly_expense;
     $repaymentCapacityPrint = max(0.0, round($pendapatanBersihPrint * 0.75, 2));
 
-    $monthly_income = $keuntunganUsahaPrint;
+    $rcSyncedPrint = (float) ($data['repayment_capacity'] ?? 0);
+    if ($rcSyncedPrint > 0) {
+        $repaymentCapacityPrint = $rcSyncedPrint;
+    }
+
+    $monthly_income = $keuntunganUsahaPrint + $pendapatanLainPrint;
     $remaining_capacity = $repaymentCapacityPrint;
 
     $usahaPrintEval['omzet_per_bulan'] = round($omzetUsahaPrint, 2);

@@ -1377,7 +1377,16 @@ function sinkronkanSistemAngsuranDariMasterExcel(PDO $pdo, array &$data): string
         return $sistem;
     }
 
-    $detected = ['sistem' => '', 'angsuran' => 0.0, 'sumber' => ''];
+    $detected = [
+        'sistem' => '',
+        'angsuran' => 0.0,
+        'sumber' => '',
+        'repayment_capacity' => 0.0,
+        'pendapatan_bersih' => 0.0,
+        'keuntungan_bersih_usaha' => 0.0,
+        'pendapatan_lain' => 0.0,
+        'total_pengeluaran' => 0.0,
+    ];
     if ($id > 0) {
         try {
             require_once __DIR__ . '/PengajuanDocumentService.php';
@@ -1394,7 +1403,7 @@ function sinkronkanSistemAngsuranDariMasterExcel(PDO $pdo, array &$data): string
             if ($rel !== '') {
                 $abs = PengajuanDocumentService::resolveStorageAbsPath($rel);
                 if (is_file($abs)) {
-                    $detected = AnalisisKreditImporter::detectKomiteSistemFromFile($abs);
+                    $detected = AnalisisKreditImporter::extractRingkasanAndKomiteFromFile($abs);
                 }
             }
         } catch (Throwable $e) {
@@ -1458,11 +1467,44 @@ function sinkronkanSistemAngsuranDariMasterExcel(PDO $pdo, array &$data): string
         $data['angsuran_diajukan'] = $angsuranBaru;
     }
 
+    $overrideAktif = !empty($data['repayment_override_aktif']);
+    $rcStored = (float) ($data['repayment_capacity'] ?? 0);
+    $rcExcel = (float) ($detected['repayment_capacity'] ?? 0);
+    $rcFinal = $rcStored;
+    if (!$overrideAktif && $rcExcel > 0) {
+        $rcFinal = $rcExcel;
+        $data['repayment_capacity'] = $rcFinal;
+        $data['repayment_capacity_dihitung'] = $rcFinal;
+    }
+    if ((float) ($data['omset_per_bulan'] ?? 0) <= 0 && (float) ($detected['keuntungan_bersih_usaha'] ?? 0) > 0) {
+        $data['omset_per_bulan'] = (float) $detected['keuntungan_bersih_usaha'];
+    }
+    if ((float) ($data['pendapatan_lain'] ?? 0) <= 0 && (float) ($detected['pendapatan_lain'] ?? 0) > 0) {
+        $data['pendapatan_lain'] = (float) $detected['pendapatan_lain'];
+    }
+    if ((float) ($data['total_pengeluaran_tetap'] ?? 0) <= 0 && (float) ($detected['total_pengeluaran'] ?? 0) > 0) {
+        $data['total_pengeluaran_tetap'] = (float) $detected['total_pengeluaran'];
+    }
+
     $angsuranFinal = (float) ($data['angsuran_diajukan'] ?? $angsuranStored);
-    if ($id > 0 && ($sistem !== $current || abs($angsuranFinal - $angsuranStored) > 0.5)) {
+    $statusStored = trim((string) ($data['status_kelayakan'] ?? ''));
+    $statusFinal = $statusStored;
+    if ($rcFinal > 0 || $angsuranFinal > 0) {
+        $statusFinal = ($angsuranFinal > 0)
+            ? (($rcFinal >= $angsuranFinal) ? 'LAYAK' : 'TIDAK LAYAK')
+            : (($rcFinal > 0) ? 'LAYAK' : 'TIDAK LAYAK');
+        $data['status_kelayakan'] = $statusFinal;
+    }
+
+    if ($id > 0 && (
+        $sistem !== $current
+        || abs($angsuranFinal - $angsuranStored) > 0.5
+        || abs($rcFinal - $rcStored) > 0.5
+        || $statusFinal !== $statusStored
+    )) {
         try {
-            $upd = $pdo->prepare("UPDATE pengajuan_kredit SET sistem_angsuran = ?, angsuran_diajukan = ? WHERE id_pengajuan = ?");
-            $upd->execute([$sistem, $angsuranFinal, $id]);
+            $upd = $pdo->prepare("UPDATE pengajuan_kredit SET sistem_angsuran = ?, angsuran_diajukan = ?, repayment_capacity = ?, status_kelayakan = ? WHERE id_pengajuan = ?");
+            $upd->execute([$sistem, $angsuranFinal, $rcFinal, $statusFinal, $id]);
         } catch (Throwable $e) {
             // tampilan tetap memakai nilai yang sudah disinkronkan di $data
         }

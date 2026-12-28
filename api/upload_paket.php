@@ -122,6 +122,37 @@ try {
             $stUpd = ($angUpd > 0) ? (($rcUpd >= $angUpd) ? 'LAYAK' : 'TIDAK LAYAK') : (($rcUpd > 0) ? 'LAYAK' : 'TIDAK LAYAK');
             $pdo->prepare("UPDATE pengajuan_kredit SET jenis_template = 'PERANGKAT_DESA', repayment_capacity = ?, repayment_capacity_dihitung = ?, angsuran_diajukan = ?, status_kelayakan = ? WHERE id_pengajuan = ?")
                 ->execute([$rcUpd, $rcUpd, $angUpd, $stUpd, $idPengajuan]);
+        } else {
+            $pinjUpd = $extracted['parsed_data']['pinjaman'] ?? [];
+            $keuUpd = $extracted['parsed_data']['keuangan'] ?? [];
+            $usahaUpd = $extracted['parsed_data']['usaha'] ?? [];
+
+            $rcUpd = (float) ($keuUpd['repayment_capacity'] ?? 0);
+            $angUpd = (float) ($pinjUpd['angsuran_estimasi'] ?? 0);
+            $sistemUpd = trim((string) ($pinjUpd['sistem_angsuran'] ?? ''));
+            $plafonUpd = (float) ($pinjUpd['plafon_pengajuan'] ?? 0);
+            $jwUpd = (int) ($pinjUpd['jangka_waktu'] ?? 0);
+            $bungaUpd = (float) ($pinjUpd['suku_bunga_tahunan'] ?? 0);
+            $omzetUpd = (float) ($usahaUpd['omzet_per_bulan'] ?? 0);
+            $pendLainUpd = (float) ($keuUpd['pendapatan_lain'] ?? 0);
+            $pengUpd = (float) ($keuUpd['total_pengeluaran'] ?? 0);
+
+            $stUpd = ($angUpd > 0) ? (($rcUpd >= $angUpd) ? 'LAYAK' : 'TIDAK LAYAK') : (($rcUpd > 0) ? 'LAYAK' : 'TIDAK LAYAK');
+            $pdo->prepare("UPDATE pengajuan_kredit SET jenis_template = 'UMUM', jumlah_kredit = IF(? > 0, ?, jumlah_kredit), jangka_waktu = IF(? > 0, ?, jangka_waktu), suku_bunga = IF(? > 0, ?, suku_bunga), sistem_angsuran = IF(? <> '', ?, sistem_angsuran), angsuran_diajukan = IF(? > 0, ?, angsuran_diajukan), omset_per_bulan = IF(? > 0, ?, omset_per_bulan), pendapatan_lain = IF(? > 0, ?, pendapatan_lain), total_pengeluaran_tetap = IF(? > 0, ?, total_pengeluaran_tetap), repayment_capacity = IF(? > 0, ?, repayment_capacity), repayment_capacity_dihitung = IF(? > 0, ?, repayment_capacity_dihitung), status_kelayakan = ? WHERE id_pengajuan = ?")
+                ->execute([
+                    $plafonUpd, $plafonUpd,
+                    $jwUpd, $jwUpd,
+                    $bungaUpd, $bungaUpd,
+                    $sistemUpd, $sistemUpd,
+                    $angUpd, $angUpd,
+                    $omzetUpd, $omzetUpd,
+                    $pendLainUpd, $pendLainUpd,
+                    $pengUpd, $pengUpd,
+                    $rcUpd, $rcUpd,
+                    $rcUpd, $rcUpd,
+                    $stUpd,
+                    $idPengajuan,
+                ]);
         }
     }
 

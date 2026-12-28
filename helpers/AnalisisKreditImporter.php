@@ -257,6 +257,15 @@ class AnalisisKreditImporter
         $biayaLain = ($neraca['biaya_lainnya'] ?? 0) > 0 ? $neraca['biaya_lainnya'] : ($analisis['biaya_lainnya'] ?? 0);
         $pendapatanLain = ($analisis['pendapatan_lain'] ?? 0) + ($analisis['pendapatan_pasangan'] ?? 0);
 
+        // Untuk usaha musiman/pertanian (tidak memakai label OMSET/HPP di NERACA/ANALISIS),
+        // gunakan keuntungan bersih usaha per bulan dari sheet ANALISIS/NERACA sebagai dasar omset bersih.
+        $labaUsahaSheet = ($analisis['pendapatan_bersih_usaha'] ?? 0) > 0
+            ? (float) $analisis['pendapatan_bersih_usaha']
+            : (float) ($neraca['keuntungan_usaha_bulanan'] ?? 0);
+        if ($omzet <= 0 && $hpp <= 0 && $biayaTk <= 0 && $biayaOps <= 0 && $biayaLain <= 0 && $labaUsahaSheet > 0) {
+            $omzet = $labaUsahaSheet;
+        }
+
         if (($neraca['biaya_tenaga_kerja'] ?? 0) > 0 && ($analisis['biaya_tenaga_kerja'] ?? 0) > 0
             && abs($neraca['biaya_tenaga_kerja'] - $analisis['biaya_tenaga_kerja']) > 1) {
             $auditWarnings[] = [
@@ -294,9 +303,24 @@ class AnalisisKreditImporter
         ]);
 
         $labaBersihUsaha = $usahaCalc['keuntungan_bersih_usaha'];
+        if ($labaBersihUsaha <= 0 && $labaUsahaSheet > 0) {
+            $labaBersihUsaha = $labaUsahaSheet;
+        }
         $totalPengeluaran = $usahaCalc['total_pengeluaran_rutin'];
         $pendapatanBersih = $usahaCalc['pendapatan_bersih'];
+        $pendapatanBersihSheet = ($analisis['pendapatan_bersih'] ?? 0) > 0
+            ? (float) $analisis['pendapatan_bersih']
+            : (float) ($neraca['pendapatan_bersih'] ?? 0);
+        if ($pendapatanBersih <= 0 && $pendapatanBersihSheet > 0) {
+            $pendapatanBersih = $pendapatanBersihSheet;
+        }
         $repaymentCapacity = $usahaCalc['repayment_capacity'];
+        $rcSheet = ($analisis['repayment_capacity'] ?? 0) > 0
+            ? (float) $analisis['repayment_capacity']
+            : (float) ($neraca['repayment_capacity'] ?? 0);
+        if ($rcSheet > 0) {
+            $repaymentCapacity = $rcSheet;
+        }
 
         $penghasilanProfil = (float) ($masterInfo['penghasilan_per_bulan'] ?? 0);
         if ($penghasilanProfil > 0 && $pendapatanBersih > 0 && abs($penghasilanProfil - $pendapatanBersih) > 50000) {
@@ -822,7 +846,11 @@ class AnalisisKreditImporter
                 } elseif (strpos($lblL, 'biaya lain') !== false) {
                     $out['biaya_lainnya'] = SimpleXlsxReader::parseCurrencyValue($valL);
                 } elseif (strpos($lblL, 'pendapatan bersih usaha') !== false) {
-                    $out['pendapatan_bersih_usaha'] = SimpleXlsxReader::parseCurrencyValue($valL);
+                    if (strpos($lblL, 'bulan') === false && strpos($lblL, 'musim') === false && strpos($lblL, 'periode') === false) {
+                        $out['pendapatan_bersih_usaha'] = SimpleXlsxReader::parseCurrencyValue($valL);
+                    } elseif ($out['pendapatan_bersih_usaha'] <= 0) {
+                        $out['pendapatan_bersih_usaha'] = SimpleXlsxReader::parseCurrencyValue($valL);
+                    }
                 } elseif (strpos($lblL, 'pendapatan lain') !== false) {
                     $out['pendapatan_lain'] = SimpleXlsxReader::parseCurrencyValue($valL);
                 } elseif (strpos($lblL, 'pendapatan pasangan') !== false) {
@@ -895,7 +923,8 @@ class AnalisisKreditImporter
             'total_aktiva_sesudah' => null, 'total_pasiva_sesudah' => null,
             'omzet_per_bulan' => 0.0, 'hpp' => 0.0, 'biaya_tenaga_kerja' => 0.0,
             'biaya_operasional' => 0.0, 'biaya_sewa' => 0.0, 'biaya_lainnya' => 0.0,
-            'keuntungan_bersih' => 0.0, 'pengeluaran_rumah_tangga' => 0.0,
+            'keuntungan_bersih' => 0.0, 'keuntungan_usaha_bulanan' => 0.0, 'pendapatan_bersih' => 0.0,
+            'pengeluaran_rumah_tangga' => 0.0,
             'pengeluaran_listrik_air' => 0.0, 'pengeluaran_angsuran_bank' => 0.0,
             'pengeluaran_angsuran_bawon' => 0.0, 'pengeluaran_sosial_lain' => 0.0,
             'total_pengeluaran' => 0.0, 'repayment_capacity' => 0.0, 'catatan_text' => '',
@@ -1022,8 +1051,12 @@ class AnalisisKreditImporter
                 $out['biaya_sewa'] = $aaVal;
             } elseif (strpos($col10, 'BIAYA LAIN') !== false && $aaVal > 0) {
                 $out['biaya_lainnya'] = $aaVal;
-            } elseif (strpos($col10, 'KEUNTUNGAN BERSIH') !== false && $aaVal > 0) {
+            } elseif (strpos($col10, 'KEUNTUNGAN / BULAN') !== false && $aaVal > 0) {
+                $out['keuntungan_usaha_bulanan'] = $aaVal;
+            } elseif ((strpos($col10, 'KEUNTUNGAN BERSIH') !== false || strpos($col9, 'KEUNTUNGAN BERSIH') !== false) && $aaVal > 0) {
                 $out['keuntungan_bersih'] = $aaVal;
+            } elseif ((strpos($col9, 'PENDAPATAN BERSIH') !== false || strpos($col10, 'PENDAPATAN BERSIH') !== false) && $phase === 'sebelum' && $aaVal > 0) {
+                $out['pendapatan_bersih'] = $aaVal;
             } elseif (strpos($col9, 'REPAYMENT CAPACITY') !== false && $aaVal > 0) {
                 $out['repayment_capacity'] = $aaVal;
             } elseif ($phase === 'sebelum') {
@@ -1526,7 +1559,7 @@ class AnalisisKreditImporter
             }
             return [
                 'sistem' => $sistem,
-                'angsuran' => $this->extractAngsuranKomiteValue($raw),
+                'angsuran' => $this->extractAngsuranKomiteValue($raw, $sistem),
                 'sumber' => $try['sumber'],
             ];
         }
@@ -1555,7 +1588,7 @@ class AnalisisKreditImporter
             $raw = $this->reader->readSheetRaw($name);
             $fromLabel = $this->normalizeKnownSistemAngsuran($this->extractLabeledValue($raw, ['SISTEM ANGSURAN']));
             $sistem = $fromLabel !== '' ? $fromLabel : $hint;
-            $angsuran = $this->extractAngsuranKomiteValue($raw);
+            $angsuran = $this->extractAngsuranKomiteValue($raw, $sistem);
             return [
                 'sistem' => $sistem,
                 'angsuran' => $angsuran,
@@ -1585,6 +1618,80 @@ class AnalisisKreditImporter
             return $imp->detectSistemFromWorkbook();
         } catch (Throwable $e) {
             return ['sistem' => '', 'angsuran' => 0.0, 'sumber' => ''];
+        }
+    }
+
+    /**
+     * Baca ringkasan Repayment Capacity (dari sheet ANALISIS/RINGKASAN/NERACA)
+     * dan skema/angsuran (dari sheet CATATAN KOMITE / KOMITE ...) pada file MASTER Excel UMUM.
+     *
+     * @return array{sistem:string,angsuran:float,sumber:string,repayment_capacity:float,pendapatan_bersih:float,keuntungan_bersih_usaha:float,pendapatan_lain:float,total_pengeluaran:float}
+     */
+    public static function extractRingkasanAndKomiteFromFile(string $filePath): array
+    {
+        $empty = [
+            'sistem' => '',
+            'angsuran' => 0.0,
+            'sumber' => '',
+            'repayment_capacity' => 0.0,
+            'pendapatan_bersih' => 0.0,
+            'keuntungan_bersih_usaha' => 0.0,
+            'pendapatan_lain' => 0.0,
+            'total_pengeluaran' => 0.0,
+        ];
+        if ($filePath === '' || !is_file($filePath)) {
+            return $empty;
+        }
+        try {
+            $imp = new self($filePath);
+            $komite = $imp->detectSistemFromWorkbook();
+            $rawAnalisis = $imp->reader->hasSheet('ANALISIS') ? $imp->reader->readSheetRaw('ANALISIS') : [];
+            $ringkasanName = $imp->findSheetNameContaining(['RINGKASAN']);
+            $rawRingkasan = ($ringkasanName !== null && $ringkasanName !== 'ANALISIS')
+                ? $imp->reader->readSheetRaw($ringkasanName)
+                : [];
+            $rawNeraca = $imp->reader->hasSheet('NERACA') ? $imp->reader->readSheetRaw('NERACA') : [];
+
+            $analisis = $imp->extractAnalisisSheet($rawAnalisis);
+            $ringkasan = !empty($rawRingkasan) ? $imp->extractAnalisisSheet($rawRingkasan) : [];
+            $neraca = $imp->extractNeracaSheet($rawNeraca);
+
+            $rc = 0.0;
+            foreach ([$ringkasan['repayment_capacity'] ?? 0, $analisis['repayment_capacity'] ?? 0, $neraca['repayment_capacity'] ?? 0] as $candRc) {
+                if ((float) $candRc > 0) {
+                    $rc = (float) $candRc;
+                    break;
+                }
+            }
+            $pb = 0.0;
+            foreach ([$ringkasan['pendapatan_bersih'] ?? 0, $analisis['pendapatan_bersih'] ?? 0, $neraca['pendapatan_bersih'] ?? 0] as $candPb) {
+                if ((float) $candPb > 0) {
+                    $pb = (float) $candPb;
+                    break;
+                }
+            }
+            $labaUsaha = 0.0;
+            foreach ([$ringkasan['pendapatan_bersih_usaha'] ?? 0, $analisis['pendapatan_bersih_usaha'] ?? 0, $neraca['keuntungan_usaha_bulanan'] ?? 0] as $candLu) {
+                if ((float) $candLu > 0) {
+                    $labaUsaha = (float) $candLu;
+                    break;
+                }
+            }
+            $pendLain = (float) (($analisis['pendapatan_lain'] ?? 0) + ($analisis['pendapatan_pasangan'] ?? 0));
+            $totPeng = (float) (($neraca['total_pengeluaran'] ?? 0) > 0 ? $neraca['total_pengeluaran'] : ($analisis['total_pengeluaran'] ?? 0));
+
+            return [
+                'sistem' => (string) ($komite['sistem'] ?? ''),
+                'angsuran' => (float) ($komite['angsuran'] ?? 0.0),
+                'sumber' => (string) ($komite['sumber'] ?? ''),
+                'repayment_capacity' => $rc,
+                'pendapatan_bersih' => $pb,
+                'keuntungan_bersih_usaha' => $labaUsaha,
+                'pendapatan_lain' => $pendLain,
+                'total_pengeluaran' => $totPeng,
+            ];
+        } catch (Throwable $e) {
+            return $empty;
         }
     }
 
@@ -1643,30 +1750,42 @@ class AnalisisKreditImporter
         return '';
     }
 
-    private function extractAngsuranKomiteValue(array $raw): float
+    private function extractAngsuranKomiteValue(array $raw, string $sistem = ''): float
     {
-        foreach ($raw as $cells) {
-            if (!is_array($cells)) {
-                continue;
-            }
-            $cols = array_keys($cells);
-            sort($cols, SORT_NUMERIC);
-            foreach ($cols as $c) {
-                $lbl = strtoupper(preg_replace('/\s+/', ' ', trim((string) ($cells[$c] ?? ''))));
-                if (!in_array($lbl, ['ANGSURAN', 'JML ANGSURAN', 'JUMLAH ANGSURAN'], true)) {
+        $isTempo = in_array(strtoupper(trim($sistem)), ['TEMPO', 'TEMPO MENURUN'], true);
+        $labelGroups = $isTempo
+            ? [
+                ['ANGSURAN', 'ANGSURAN PERBULAN', 'ANGSURAN PER BULAN', 'ANGSURAN BULANAN', 'ANGSURAN/BULAN', 'ANGSURAN / BULAN'],
+                ['ANGSURAN BUNGA 1', 'ANGSURAN BUNGA / BULAN', 'ANGSURAN BUNGA/BULAN', 'ANGSURAN BUNGA'],
+            ]
+            : [
+                ['ANGSURAN', 'ANGSURAN PERBULAN', 'ANGSURAN PER BULAN', 'ANGSURAN BULANAN', 'JML ANGSURAN', 'JUMLAH ANGSURAN'],
+            ];
+
+        foreach ($labelGroups as $allowedLabels) {
+            foreach ($raw as $cells) {
+                if (!is_array($cells)) {
                     continue;
                 }
-                foreach ($cols as $c2) {
-                    if ($c2 <= $c) {
+                $cols = array_keys($cells);
+                sort($cols, SORT_NUMERIC);
+                foreach ($cols as $c) {
+                    $lbl = strtoupper(preg_replace('/\s+/', ' ', trim((string) ($cells[$c] ?? ''))));
+                    if (!in_array($lbl, $allowedLabels, true)) {
                         continue;
                     }
-                    $v = trim((string) ($cells[$c2] ?? ''));
-                    if ($v === '' || $v === ':' || $v === '-') {
-                        continue;
-                    }
-                    $num = SimpleXlsxReader::parseCurrencyValue($v);
-                    if ($num > 0) {
-                        return $num;
+                    foreach ($cols as $c2) {
+                        if ($c2 <= $c) {
+                            continue;
+                        }
+                        $v = trim((string) ($cells[$c2] ?? ''));
+                        if ($v === '' || $v === ':' || $v === '-') {
+                            continue;
+                        }
+                        $num = SimpleXlsxReader::parseCurrencyValue($v);
+                        if ($num > 0) {
+                            return $num;
+                        }
                     }
                 }
             }
