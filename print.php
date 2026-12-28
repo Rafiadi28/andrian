@@ -304,13 +304,24 @@ $debt_income_ratio = $monthly_income > 0 ? ($monthly_installment / $monthly_inco
 // LTV Ratio (Loan to Value terhadap total taksasi agunan)
 $ltv_ratio = $loan_amount > 0 && $total_collateral > 0 ? ($loan_amount / $total_collateral) * 100 : 0;
 
-// Risk Level (mengikuti profil risiko / RPC / LTV)
+// Risk Level (mengikuti profil risiko MASTER NASABAH atau hasil SCORE 5C untuk UMUM)
 $risk_level = !empty($data['profil_risiko']) ? strtoupper(trim((string)$data['profil_risiko'])) : 'SEDANG';
 if (empty($data['profil_risiko'])) {
-    if ($remaining_capacity < $monthly_installment || ($jenis_template_print !== 'PERANGKAT_DESA' && $ltv_ratio > 85)) {
-        $risk_level = 'TINGGI';
-    } elseif ($debt_income_ratio <= 50 && ($jenis_template_print === 'PERANGKAT_DESA' || $ltv_ratio <= 65) && $remaining_capacity >= $monthly_installment) {
-        $risk_level = 'RENDAH';
+    if ($jenis_template_print === 'PERANGKAT_DESA') {
+        if ($remaining_capacity < $monthly_installment) {
+            $risk_level = 'TINGGI';
+        } elseif ($debt_income_ratio <= 50 && $remaining_capacity >= $monthly_installment) {
+            $risk_level = 'RENDAH';
+        }
+    } else {
+        $scoreForRisk = (float) ($scoringPrintEval['weighted_score'] ?? 0);
+        if ($scoreForRisk >= 4.0 && $remaining_capacity >= $monthly_installment) {
+            $risk_level = 'RENDAH';
+        } elseif ($scoreForRisk >= 3.0) {
+            $risk_level = 'SEDANG';
+        } elseif ($scoreForRisk > 0 || $remaining_capacity < $monthly_installment) {
+            $risk_level = 'TINGGI';
+        }
     }
 }
 
