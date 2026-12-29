@@ -123,8 +123,13 @@ class AnalisisKreditImporter
         $rawAnalisis = $this->reader->hasSheet('ANALISIS') ? $this->reader->readSheetRaw('ANALISIS') : [];
         $rawTanah = ($this->reader->hasSheet('TANAH BANGUNAN') && !$this->reader->isSheetHidden('TANAH BANGUNAN'))
             ? $this->reader->readSheetRaw('TANAH BANGUNAN') : [];
-        $rawKendaraan = ($this->reader->hasSheet('KENDARAAN') && !$this->reader->isSheetHidden('KENDARAAN'))
-            ? $this->reader->readSheetRaw('KENDARAAN') : [];
+        $kendaraanSheets = [];
+        foreach ($this->reader->getSheetNames() as $shName) {
+            if (preg_match('/^KENDARAAN(\s*\(?\d+\)?)?$/i', trim($shName)) && !$this->reader->isSheetHidden($shName)) {
+                $kendaraanSheets[] = $shName;
+            }
+        }
+        $rawKendaraan = !empty($kendaraanSheets) ? $this->reader->readSheetRaw($kendaraanSheets[0]) : [];
         $rawDeposito2 = ($this->reader->hasSheet('DEPOSITO (2)') && !$this->reader->isSheetHidden('DEPOSITO (2)'))
             ? $this->reader->readSheetRaw('DEPOSITO (2)') : [];
         $rawDeposito1 = ($this->reader->hasSheet('DEPOSITO') && !$this->reader->isSheetHidden('DEPOSITO'))
@@ -179,8 +184,19 @@ class AnalisisKreditImporter
         foreach ($this->extractTanahBangunan($rawTanah, $namaDebitur, $alamatDefault) as $agTanah) {
             $agunanList[] = $agTanah;
         }
-        foreach ($this->extractKendaraan($rawKendaraan, $namaDebitur, $alamatDefault) as $agKend) {
-            $agunanList[] = $agKend;
+        $seenKendKeys = [];
+        foreach ($kendaraanSheets as $kSheet) {
+            $kRaw = $this->reader->readSheetRaw($kSheet);
+            foreach ($this->extractKendaraan($kRaw, $namaDebitur, $alamatDefault) as $agKend) {
+                $dedupKey = strtoupper(trim(($agKend['no_bpkb'] ?? '') . '|' . ($agKend['no_polisi'] ?? '') . '|' . ($agKend['no_rangka'] ?? '')));
+                if ($dedupKey !== '||' && isset($seenKendKeys[$dedupKey])) {
+                    continue;
+                }
+                if ($dedupKey !== '||') {
+                    $seenKendKeys[$dedupKey] = true;
+                }
+                $agunanList[] = $agKend;
+            }
         }
         $depositoRows = !empty($rawDeposito2) ? $rawDeposito2 : $rawDeposito1;
         foreach ($this->extractDeposito($depositoRows, $namaDebitur, $alamatDefault) as $agDep) {
@@ -1214,12 +1230,12 @@ class AnalisisKreditImporter
             return [];
         }
 
-        // Deteksi dinamis kolom awal tiap blok berdasarkan header "LAPORAN HASIL PENILAIAN KENDARAAN"
+        // Deteksi dinamis kolom awal tiap blok berdasarkan header "LAPORAN HASIL PENILAIAN KENDARAAN" atau "Nama Pemilik BPKB"
         $detectedCols = [];
         foreach ($raw as $cells) {
             foreach ($cells as $cIdx => $cVal) {
                 $txt = strtolower(trim((string) $cVal));
-                if (strpos($txt, 'laporan hasil penilaian kendaraan') !== false) {
+                if (strpos($txt, 'laporan hasil penilaian kendaraan') !== false || strpos($txt, 'nama pemilik bpkb') !== false) {
                     $detectedCols[(int) $cIdx] = true;
                 }
             }

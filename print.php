@@ -131,6 +131,38 @@ $stmt_jaminan_kendaraan = $pdo->prepare("SELECT * FROM jaminan_kendaraan WHERE i
 $stmt_jaminan_kendaraan->execute([$id]);
 $jaminan_kendaraan = $stmt_jaminan_kendaraan->fetchAll(PDO::FETCH_ASSOC);
 
+// Auto-sync kendaraan dari MASTER Excel tersimpan jika pengajuan lama terpotong oleh bug importer sebelumnya (< jumlah kendaraan di Excel)
+try {
+    $stmtMasterDoc = $pdo->prepare("SELECT storage_rel_path FROM pengajuan_dokumen WHERE id_pengajuan = ? AND folder_type = 'MASTER' AND is_latest = 1 AND is_deleted = 0 ORDER BY version_number DESC, id_dokumen DESC LIMIT 1");
+    $stmtMasterDoc->execute([$id]);
+    $relMasterDoc = (string) ($stmtMasterDoc->fetchColumn() ?: '');
+    if ($relMasterDoc !== '') {
+        require_once __DIR__ . '/helpers/PengajuanDocumentService.php';
+        $absMasterDoc = PengajuanDocumentService::resolveStorageAbsPath($relMasterDoc);
+        if (is_file($absMasterDoc)) {
+            require_once __DIR__ . '/helpers/AnalisisKreditImporter.php';
+            $syncImp = new AnalisisKreditImporter($absMasterDoc);
+            $syncParsed = $syncImp->parse();
+            $excelKendList = array_values(array_filter(
+                $syncParsed['agunan'] ?? [],
+                static fn($ag) => strtolower(trim((string) ($ag['jenis_agunan'] ?? ''))) === 'kendaraan'
+            ));
+            if (count($excelKendList) > count($jaminan_kendaraan)) {
+                AnalisisKreditImporter::syncKendaraanForPengajuan(
+                    $pdo,
+                    (int) $id,
+                    $syncParsed['agunan'] ?? [],
+                    (string) ($data['nama_lengkap'] ?? $data['nama_debitur'] ?? '')
+                );
+                $stmt_jaminan_kendaraan->execute([$id]);
+                $jaminan_kendaraan = $stmt_jaminan_kendaraan->fetchAll(PDO::FETCH_ASSOC);
+            }
+        }
+    }
+} catch (Throwable $e) {
+    // Abaikan jika file MASTER tidak tersedia atau format berbeda; tetap gunakan data DB
+}
+
 $stmt_jaminan_emas = $pdo->prepare("SELECT * FROM jaminan_emas WHERE id_pengajuan = ?");
 $stmt_jaminan_emas->execute([$id]);
 $jaminan_emas = $stmt_jaminan_emas->fetchAll(PDO::FETCH_ASSOC);
@@ -1487,7 +1519,7 @@ foreach ($signature_roles as $sig) {
             <tr>
                 <th>Nama Debitur</th>
                 <td><?= htmlspecialchars($data['nama_lengkap'] ?? $data['nama_debitur'] ?? '-') ?></td>
-                <th>Jabatan (DATA AWAL)</th>
+                <th>Jabatan</th>
                 <td><?= htmlspecialchars(!empty($data['jabatan']) ? $data['jabatan'] : '-') ?></td>
             </tr>
             <tr>
@@ -1504,11 +1536,11 @@ foreach ($signature_roles as $sig) {
             <tr>
                 <th>Nomor KTP (NIK)</th>
                 <td><?= htmlspecialchars($data['nik'] ?? '-') ?></td>
-                <th>Pekerjaan (DATA AWAL)</th>
+                <th>Pekerjaan</th>
                 <td><?= htmlspecialchars($data['pekerjaan'] ?? '-') ?></td>
             </tr>
             <tr>
-                <th>TTL & Ibu Kandung</th>
+                <th>TTL</th>
                 <td><?= htmlspecialchars(($data['tempat_lahir'] ?? '-') . ', ' . ($data['tanggal_lahir'] ?? '-')) ?></td>
                 <th>Ibu Kandung</th>
                 <td><?= htmlspecialchars($data['nama_ibu_kandung'] ?? '-') ?></td>
@@ -2087,16 +2119,6 @@ foreach ($signature_roles as $sig) {
                     <strong>Pendapat Pemeriksa Tentang Kondisi Agunan:</strong><br>
                     Kami telah melakukan peninjauan terhadap objek di atas, dan menurut kami kendaraan tersebut LAYAK untuk dijadikan agunan kredit pada PT. BPR BANK WONOSOBO (PERSERODA) dengan nilai taksasi sebagai pertimbangan collateral sebesar <strong>Rp <?= number_format($kendTaksasi, 0, ',', '.') ?></strong>. Kami yakin bahwa objek yang dinilai adalah yang dimaksudkan oleh bank dan penilaian didasarkan pada data yang tersedia.
                 </div>
-            </div>
-
-            <div class="signature-block" style="grid-template-columns: repeat(<?= count($ttd_data) ?: 1 ?>, 1fr); margin-top:14px;">
-                <?php foreach ($ttd_data as $ttd): ?>
-                    <div class="sig-col">
-                        <div class="sig-title"><?= htmlspecialchars($ttd['title']) ?></div>
-                        <div class="sig-date">Tgl. <?= $ttd['tanggal'] ?></div>
-                        <div class="sig-name"><?= htmlspecialchars($ttd['nama']) ?></div>
-                    </div>
-                <?php endforeach; ?>
             </div>
 
             <div class="footer-note">
