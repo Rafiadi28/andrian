@@ -288,29 +288,44 @@ if ($jenis_template_print === 'PERANGKAT_DESA') {
     $usahaPrintEval['repayment_capacity'] = round($repaymentCapacityPrint, 2);
 }
 
-// Total collateral value
+// Total collateral value (konsisten menjumlahkan seluruh agunan: tanah, kendaraan, emas, cash collateral)
 $total_collateral = 0;
 $total_collateral_pasar = 0;
 $total_collateral_likuidasi = 0;
 foreach ($jaminan_tanah as $jt) {
-    $total_collateral_pasar += floatval($jt['nilai_pasar'] ?? 0);
-    $total_collateral += floatval($jt['nilai_taksasi'] ?? $jt['nilai_pasar'] ?? 0);
-    $total_collateral_likuidasi += floatval($jt['nilai_likuidasi'] ?? (floatval($jt['nilai_pasar'] ?? 0) * 0.55));
+    $tPasar = floatval($jt['nilai_pasar'] ?? 0);
+    $tTaksasi = (isset($jt['tipe_valuasi']) && $jt['tipe_valuasi'] === 'manual' && floatval($jt['nilai_taksasi_manual'] ?? 0) > 0)
+        ? floatval($jt['nilai_taksasi_manual'])
+        : (floatval($jt['nilai_taksasi'] ?? 0) > 0 ? floatval($jt['nilai_taksasi']) : $tPasar);
+    $tLik = floatval($jt['nilai_likuidasi'] ?? 0) > 0 ? floatval($jt['nilai_likuidasi']) : ($tPasar * 0.55);
+    $total_collateral_pasar += $tPasar;
+    $total_collateral += $tTaksasi;
+    $total_collateral_likuidasi += $tLik;
 }
 foreach ($jaminan_kendaraan as $jk) {
-    $total_collateral_pasar += floatval($jk['nilai_pasar'] ?? 0);
-    $total_collateral += floatval($jk['nilai_taksasi'] ?? $jk['nilai_pasar'] ?? 0);
-    $total_collateral_likuidasi += floatval($jk['nilai_likuidasi'] ?? 0);
+    $kPasar = floatval($jk['nilai_pasar'] ?? 0);
+    $kTaksasi = (isset($jk['tipe_valuasi']) && $jk['tipe_valuasi'] === 'manual' && floatval($jk['nilai_taksasi_manual'] ?? 0) > 0)
+        ? floatval($jk['nilai_taksasi_manual'])
+        : (floatval($jk['nilai_taksasi'] ?? 0) > 0 ? floatval($jk['nilai_taksasi']) : ($kPasar * 0.70));
+    $kLik = floatval($jk['nilai_likuidasi'] ?? 0) > 0 ? floatval($jk['nilai_likuidasi']) : ($kTaksasi * 0.70);
+    $total_collateral_pasar += $kPasar;
+    $total_collateral += $kTaksasi;
+    $total_collateral_likuidasi += $kLik;
 }
 foreach ($jaminan_emas as $je) {
-    $total_collateral_pasar += floatval($je['nilai_pasar'] ?? 0);
-    $total_collateral += floatval($je['nilai_taksasi'] ?? $je['nilai_pasar'] ?? 0);
-    $total_collateral_likuidasi += floatval($je['nilai_taksasi'] ?? $je['nilai_pasar'] ?? 0);
+    $ePasar = floatval($je['nilai_pasar'] ?? 0);
+    $eTaksasi = floatval($je['nilai_taksasi'] ?? 0) > 0 ? floatval($je['nilai_taksasi']) : $ePasar;
+    $eLik = floatval($je['nilai_likuidasi'] ?? 0) > 0 ? floatval($je['nilai_likuidasi']) : $eTaksasi;
+    $total_collateral_pasar += $ePasar;
+    $total_collateral += $eTaksasi;
+    $total_collateral_likuidasi += $eLik;
 }
 foreach ($jaminan_cc as $jcc) {
-    $total_collateral_pasar += floatval($jcc['nilai_nominal'] ?? 0);
-    $total_collateral += floatval($jcc['nilai_taksasi'] ?? $jcc['nilai_nominal'] ?? 0);
-    $total_collateral_likuidasi += floatval($jcc['nilai_taksasi'] ?? $jcc['nilai_nominal'] ?? 0);
+    $cPasar = floatval($jcc['nilai_nominal'] ?? 0);
+    $cTaksasi = floatval($jcc['nilai_taksasi'] ?? 0) > 0 ? floatval($jcc['nilai_taksasi']) : $cPasar;
+    $total_collateral_pasar += $cPasar;
+    $total_collateral += $cTaksasi;
+    $total_collateral_likuidasi += $cTaksasi;
 }
 
 $neracaPrintEval = $neraca_data
