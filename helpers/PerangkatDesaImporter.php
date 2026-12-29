@@ -97,11 +97,19 @@ class PerangkatDesaImporter
         $jenisPinjaman = trim((string) ($awal['jenis_pinjaman'] ?: ($komite['jenis_pinjaman'] ?: 'KREDIT PERANGKAT DESA / PPPK')));
         $tujuan = trim((string) ($komite['tujuan_penggunaan'] ?: ($awal['tujuan_pinjaman'] ?: ($analisis['tujuan_pinjaman'] ?? 'KONSUMTIF / SERBAGUNA'))));
 
-        // Deteksi jenis_pekerjaan: pppk vs perangkat_desa
-        $combinedPekHint = strtoupper($pekerjaanText . ' ' . $jenisPinjaman . ' ' . ($komite['sheet_name'] ?? '') . ' ' . basename((string) $this->filePath));
-        $jenisPekerjaanForm = (strpos($combinedPekHint, 'PPPK') !== false || strpos($combinedPekHint, 'P3K') !== false)
-            ? 'pppk'
-            : 'perangkat_desa';
+        // Deteksi kategori pppk vs perangkat_desa mengikuti identitas pada MASTER Excel (jenis_pinjaman & sheet CATATAN KOMITE),
+        // bukan dari asumsi nama pekerjaan semata.
+        $excelKategoriHint = strtoupper($jenisPinjaman . ' ' . ($komite['sheet_name'] ?? ''));
+        if (strpos($excelKategoriHint, 'PPPK') !== false || strpos($excelKategoriHint, 'P3K') !== false) {
+            $jenisPekerjaanForm = 'pppk';
+        } elseif (strpos($excelKategoriHint, 'PERANGKAT') !== false || strpos($excelKategoriHint, 'DESA') !== false) {
+            $jenisPekerjaanForm = 'perangkat_desa';
+        } else {
+            $fallbackHint = strtoupper($pekerjaanText . ' ' . basename((string) $this->filePath));
+            $jenisPekerjaanForm = (strpos($fallbackHint, 'PPPK') !== false || strpos($fallbackHint, 'P3K') !== false)
+                ? 'pppk'
+                : 'perangkat_desa';
+        }
 
         $plafon = (float) ($komite['plafon'] > 0 ? $komite['plafon'] : (($awal['plafon'] ?? 0) ?: (($analisis['plafon'] ?? 0) ?: ($score6C['plafon'] ?? 0))));
         $jw = (int) ($komite['jangka_waktu'] > 0 ? $komite['jangka_waktu'] : (($awal['jangka_waktu'] ?? 0) ?: (($analisis['jangka_waktu'] ?? 0) ?: ($score6C['jangka_waktu'] ?? 12))));
@@ -606,17 +614,30 @@ class PerangkatDesaImporter
                         $pdo->prepare("INSERT INTO jaminan_tanah_bangunan ($c) VALUES ($p)")->execute(array_values($row));
                     }
                 } elseif ($jenisAg === 'kendaraan' && !empty($colsKend)) {
+                    $stnkDate = SimpleXlsxReader::parseDateValue($ag['masa_berlaku_stnk'] ?? '');
+                    $noBpkb = trim((string) ($ag['no_bpkb'] ?? $ag['nomor_dokumen'] ?? ''));
+                    $nilaiPasarKend = (float) ($ag['nilai_pasar'] ?? 0);
+                    $nilaiTaksasiKend = (float) ($ag['nilai_taksasi'] ?? 0);
+                    $persenKend = (float) ($ag['persen_taksasi'] ?? ($nilaiPasarKend > 0 && $nilaiTaksasiKend > 0 ? round(($nilaiTaksasiKend / $nilaiPasarKend) * 100, 1) : 70.0));
                     $row = array_filter([
                         'id_pengajuan' => $idPengajuan,
-                        'merk' => $ag['merk'] ?? '',
-                        'tipe' => $ag['tipe'] ?? '',
-                        'tahun_pembuatan' => $ag['tahun'] ?? '',
-                        'nomor_polisi' => $ag['nopol'] ?? '',
-                        'nomor_bpkb' => $ag['nomor_dokumen'] ?? '',
-                        'atas_nama' => $ag['atas_nama'] ?? $namaDebitur,
-                        'nilai_pasar' => (float) ($ag['nilai_pasar'] ?? 0),
-                        'nilai_taksasi' => (float) ($ag['nilai_taksasi'] ?? 0),
-                        'nilai_likuidasi' => (float) ($ag['nilai_likuidasi'] ?? 0),
+                        'merk' => trim((string) ($ag['merk_kendaraan'] ?? $ag['merk'] ?? 'Kendaraan')),
+                        'tipe' => trim((string) ($ag['tipe_kendaraan'] ?? $ag['tipe'] ?? '')),
+                        'tahun_pembuatan' => (int) ($ag['tahun_pembuatan'] ?? $ag['tahun'] ?? (date('Y') - 5)),
+                        'warna' => trim((string) ($ag['warna'] ?? '')),
+                        'no_polisi' => trim((string) ($ag['no_polisi'] ?? $ag['nopol'] ?? '')),
+                        'no_rangka' => trim((string) ($ag['no_rangka'] ?? '')),
+                        'no_mesin' => trim((string) ($ag['no_mesin'] ?? '')),
+                        'nama_pemilik' => trim((string) ($ag['nama_pemilik'] ?? $ag['atas_nama'] ?? $namaDebitur)),
+                        'nilai_pasar' => $nilaiPasarKend,
+                        'persentase_taksasi' => $persenKend,
+                        'nilai_taksasi' => $nilaiTaksasiKend,
+                        'tipe_valuasi' => 'manual',
+                        'nilai_taksasi_manual' => $nilaiTaksasiKend,
+                        'nilai_likuidasi' => (float) ($ag['nilai_likuidasi'] ?? ($nilaiTaksasiKend * 0.70)),
+                        'no_bpkb' => $noBpkb ?: null,
+                        'no_stnk' => $noBpkb ?: null,
+                        'masa_berlaku_stnk' => $stnkDate ?: null,
                     ], fn($k) => isset($colsKend[$k]), ARRAY_FILTER_USE_KEY);
                     if (!empty($row)) {
                         $c = implode(', ', array_map(fn($x) => "`$x`", array_keys($row)));
@@ -1164,9 +1185,16 @@ class PerangkatDesaImporter
         if (empty($raw)) {
             return [];
         }
+        require_once __DIR__ . '/AnalisisKreditImporter.php';
+        $items = AnalisisKreditImporter::extractKendaraanFromSheet($raw, $defaultNama, $defaultAlamat);
+        if (!empty($items)) {
+            return $items;
+        }
+
+        // Fallback untuk format sederhana 1 blok key-value
         $noBpkb = $this->extractTextByLabels($raw, ['NO BPKB', 'NOMOR BPKB', 'BPKB']);
         $nopol = $this->extractTextByLabels($raw, ['NO POLISI', 'NOPOL', 'PLAT']);
-        $nilaiPasar = SimpleXlsxReader::parseCurrencyValue($this->extractTextByLabels($raw, ['NILAI PASAR', 'HARGA PASAR']));
+        $nilaiPasar = SimpleXlsxReader::parseCurrencyValue($this->extractTextByLabels($raw, ['NILAI PASAR', 'HARGA PASAR', 'NILAI HARGA WAJAR']));
         $nilaiTaksasi = SimpleXlsxReader::parseCurrencyValue($this->extractTextByLabels($raw, ['NILAI TAKSASI', 'TAKSASI']));
         if ($noBpkb === '' && $nopol === '' && $nilaiPasar <= 0 && $nilaiTaksasi <= 0) {
             return [];
@@ -1176,15 +1204,19 @@ class PerangkatDesaImporter
         }
         return [[
             'jenis_agunan' => 'kendaraan',
-            'merk' => $this->extractTextByLabels($raw, ['MERK']),
-            'tipe' => $this->extractTextByLabels($raw, ['TIPE', 'TYPE']),
-            'tahun' => $this->extractTextByLabels($raw, ['TAHUN']),
-            'nopol' => $nopol,
-            'nomor_dokumen' => $noBpkb,
-            'atas_nama' => $this->extractTextByLabels($raw, ['ATAS NAMA']) ?: $defaultNama,
+            'merk_kendaraan' => $this->extractTextByLabels($raw, ['MERK']) ?: 'Kendaraan',
+            'tipe_kendaraan' => $this->extractTextByLabels($raw, ['TIPE', 'TYPE']),
+            'tahun_pembuatan' => (int) ($this->extractTextByLabels($raw, ['TAHUN']) ?: (date('Y') - 5)),
+            'no_polisi' => $nopol,
+            'no_bpkb' => $noBpkb,
+            'nomor_dokumen' => $noBpkb ?: ($nopol ?: 'BPKB'),
+            'no_rangka' => $this->extractTextByLabels($raw, ['NO RANGKA']),
+            'no_mesin' => $this->extractTextByLabels($raw, ['NO MESIN']),
+            'nama_pemilik' => $this->extractTextByLabels($raw, ['ATAS NAMA', 'NAMA PEMILIK BPKB']) ?: $defaultNama,
             'nilai_pasar' => $nilaiPasar,
+            'persen_taksasi' => ($nilaiPasar > 0 && $nilaiTaksasi > 0) ? round(($nilaiTaksasi / $nilaiPasar) * 100, 1) : 70.0,
             'nilai_taksasi' => $nilaiTaksasi,
-            'nilai_likuidasi' => $nilaiPasar * 0.55,
+            'nilai_likuidasi' => $nilaiTaksasi * 0.70,
         ]];
     }
 

@@ -1201,49 +1201,68 @@ class AnalisisKreditImporter
 
     private function extractKendaraan(array $raw, string $defaultNama, string $defaultAlamat): array
     {
+        return self::extractKendaraanFromSheet($raw, $defaultNama, $defaultAlamat);
+    }
+
+    /**
+     * Ekstrak seluruh objek kendaraan dari sheet KENDARAAN (mendukung 2+ blok kolom horizontal
+     * maupun pengulangan blok laporan secara vertikal untuk kendaraan ke-3, ke-4, dst.).
+     */
+    public static function extractKendaraanFromSheet(array $raw, string $defaultNama, string $defaultAlamat): array
+    {
         if (empty($raw)) {
             return [];
         }
-        $blocks = [
-            ['lbl1' => 2, 'val1' => 4, 'lbl2' => 6, 'val2' => 8],   // Kiri: B..H
-            ['lbl1' => 11, 'val1' => 13, 'lbl2' => 15, 'val2' => 17] // Kanan: K..Q
-        ];
-        $items = [];
 
-        foreach ($blocks as $b) {
-            $d = [
+        // Deteksi dinamis kolom awal tiap blok berdasarkan header "LAPORAN HASIL PENILAIAN KENDARAAN"
+        $detectedCols = [];
+        foreach ($raw as $cells) {
+            foreach ($cells as $cIdx => $cVal) {
+                $txt = strtolower(trim((string) $cVal));
+                if (strpos($txt, 'laporan hasil penilaian kendaraan') !== false) {
+                    $detectedCols[(int) $cIdx] = true;
+                }
+            }
+        }
+        ksort($detectedCols);
+
+        $blocks = [];
+        if (!empty($detectedCols)) {
+            foreach (array_keys($detectedCols) as $startCol) {
+                $blocks[] = [
+                    'lbl1' => $startCol,
+                    'val1' => $startCol + 2,
+                    'lbl2' => $startCol + 4,
+                    'val2' => $startCol + 6,
+                ];
+            }
+        } else {
+            $blocks = [
+                ['lbl1' => 2, 'val1' => 4, 'lbl2' => 6, 'val2' => 8],   // Kiri: B..H
+                ['lbl1' => 11, 'val1' => 13, 'lbl2' => 15, 'val2' => 17] // Kanan: K..Q
+            ];
+        }
+
+        $newBlank = static function (): array {
+            return [
                 'nama_pemilik_bpkb' => '', 'nama_pemilik_skrg' => '',
+                'alamat_bpkb' => '', 'alamat_pemilik' => '',
+                'dusun' => '', 'kelurahan' => '', 'kecamatan' => '', 'kabupaten' => '',
                 'jenis' => '', 'merk_type' => '', 'tahun_warna' => '',
                 'nopol' => '', 'atas_nama' => '', 'no_bpkb' => '',
                 'no_rangka' => '', 'no_mesin' => '', 'stnk' => '',
                 'nilai_pasar' => 0.0, 'nilai_taksasi' => 0.0,
             ];
+        };
 
-            foreach ($raw as $rNum => $cells) {
-                $l1 = strtolower(trim((string) ($cells[$b['lbl1']] ?? '')));
-                $v1 = trim((string) ($cells[$b['val1']] ?? ''));
-                $l2 = strtolower(trim((string) ($cells[$b['lbl2']] ?? '')));
-                $v2 = trim((string) ($cells[$b['val2']] ?? ''));
+        $isCleanText = static function (string $val): bool {
+            $t = trim($val);
+            return $t !== '' && $t !== '0' && $t !== '-' && stripos($t, '#REF!') === false && stripos($t, '#VALUE!') === false;
+        };
 
-                if (strpos($l1, 'nama pemilik bpkb') !== false && $v1 !== '') $d['nama_pemilik_bpkb'] = $v1;
-                elseif ($l1 === 'jenis' && $v1 !== '') $d['jenis'] = $v1;
-                elseif (strpos($l1, 'merk/type') !== false && $v1 !== '') $d['merk_type'] = $v1;
-                elseif (strpos($l1, 'tahun/warna') !== false && $v1 !== '') $d['tahun_warna'] = $v1;
-                elseif (strpos($l1, 'no polisi') !== false && $v1 !== '') $d['nopol'] = $v1;
-                elseif ($l1 === 'atas nama' && $v1 !== '' && $v1 !== '0') $d['atas_nama'] = $v1;
-                elseif (strpos($l1, 'nilai harga wajar') !== false) $d['nilai_pasar'] = SimpleXlsxReader::parseCurrencyValue($v1);
-                elseif (strpos($l1, 'nilai taksasi bank') !== false) $d['nilai_taksasi'] = SimpleXlsxReader::parseCurrencyValue($v1);
-
-                if (strpos($l2, 'nama pemilik saat ini') !== false && $v2 !== '') $d['nama_pemilik_skrg'] = $v2;
-                elseif (strpos($l2, 'no bpkb') !== false && $v2 !== '') $d['no_bpkb'] = $v2;
-                elseif (strpos($l2, 'no rangka') !== false && $v2 !== '') $d['no_rangka'] = $v2;
-                elseif (strpos($l2, 'no mesin') !== false && $v2 !== '') $d['no_mesin'] = $v2;
-                elseif (strpos($l2, 'masa berlaku stnk') !== false && $v2 !== '') $d['stnk'] = SimpleXlsxReader::parseDateValue($v2) ?: '';
-            }
-
-            // Wajib ada minimal identitas kendaraan agar blok sisa/template kosong tidak ikut masuk
-            if ($d['merk_type'] === '' && $d['nopol'] === '' && $d['no_bpkb'] === '') {
-                continue;
+        $finalize = static function (array $d) use ($defaultNama, $defaultAlamat): ?array {
+            if ($d['merk_type'] === '' && $d['nopol'] === '' && $d['no_bpkb'] === '' && $d['no_rangka'] === '' && $d['no_mesin'] === '') {
+                return null;
             }
 
             $merk = $d['merk_type'];
@@ -1270,11 +1289,21 @@ class AnalisisKreditImporter
             $nilaiTaksasi = $d['nilai_taksasi'] ?: ($nilaiPasar * 0.70);
             $persen = ($nilaiPasar > 0 && $nilaiTaksasi > 0) ? round(($nilaiTaksasi / $nilaiPasar) * 100, 1) : 70.0;
 
-            $items[] = [
+            $alamatParts = array_filter([
+                $d['alamat_bpkb'] ?: $d['alamat_pemilik'],
+                $d['dusun'],
+                $d['kelurahan'],
+                $d['kecamatan'],
+                $d['kabupaten'],
+            ], static fn($x) => trim((string) $x) !== '');
+            $alamatObj = !empty($alamatParts) ? implode(', ', array_unique($alamatParts)) : $defaultAlamat;
+
+            return [
                 'jenis_agunan' => 'kendaraan',
-                'nama_pemilik' => $d['atas_nama'] ?: ($d['nama_pemilik_bpkb'] ?: ($d['nama_pemilik_skrg'] ?: $defaultNama)),
+                'jenis_kendaraan' => $d['jenis'],
+                'nama_pemilik' => $d['nama_pemilik_bpkb'] ?: ($d['atas_nama'] ?: ($d['nama_pemilik_skrg'] ?: $defaultNama)),
                 'hubungan_debitur' => 'SENDIRI',
-                'alamat_agunan' => $defaultAlamat,
+                'alamat_agunan' => $alamatObj,
                 'nomor_dokumen' => $d['no_bpkb'] ?: ($d['nopol'] ?: 'BPKB'),
                 'jenis_surat' => 'BPKB',
                 'merk_kendaraan' => $merk ?: 'Kendaraan',
@@ -1292,6 +1321,66 @@ class AnalisisKreditImporter
                 'nilai_likuidasi' => $nilaiTaksasi * 0.70,
                 'keterangan_agunan' => 'Agunan kendaraan bermotor.'
             ];
+        };
+
+        $items = [];
+        ksort($raw);
+
+        foreach ($blocks as $b) {
+            $cur = $newBlank();
+            $hasHeaderInCol = false;
+
+            foreach ($raw as $rNum => $cells) {
+                $l1 = strtolower(trim((string) ($cells[$b['lbl1']] ?? '')));
+                $v1 = trim((string) ($cells[$b['val1']] ?? ''));
+                $l2 = strtolower(trim((string) ($cells[$b['lbl2']] ?? '')));
+                $v2 = trim((string) ($cells[$b['val2']] ?? ''));
+
+                if (strpos($l1, 'laporan hasil penilaian kendaraan') !== false) {
+                    $hasHeaderInCol = true;
+                    $done = $finalize($cur);
+                    if ($done !== null) {
+                        $items[] = $done;
+                    }
+                    $cur = $newBlank();
+                    continue;
+                }
+
+                // Fallback jika blok ke-2+ disusun vertikal tanpa mengulang judul "LAPORAN HASIL PENILAIAN KENDARAAN"
+                if (!$hasHeaderInCol && strpos($l1, 'nama pemilik bpkb') !== false && ($cur['merk_type'] !== '' || $cur['nopol'] !== '' || $cur['no_bpkb'] !== '')) {
+                    $done = $finalize($cur);
+                    if ($done !== null) {
+                        $items[] = $done;
+                    }
+                    $cur = $newBlank();
+                }
+
+                if (strpos($l1, 'nama pemilik bpkb') !== false && $isCleanText($v1)) $cur['nama_pemilik_bpkb'] = $v1;
+                elseif (strpos($l1, 'alamat bpkb') !== false && $isCleanText($v1)) $cur['alamat_bpkb'] = $v1;
+                elseif ($l1 === 'dusun' && $isCleanText($v1)) $cur['dusun'] = $v1;
+                elseif ($l1 === 'kelurahan' && $isCleanText($v1)) $cur['kelurahan'] = $v1;
+                elseif ($l1 === 'kecamatan' && $isCleanText($v1)) $cur['kecamatan'] = $v1;
+                elseif ($l1 === 'kabupaten' && $isCleanText($v1)) $cur['kabupaten'] = $v1;
+                elseif ($l1 === 'jenis' && $isCleanText($v1)) $cur['jenis'] = $v1;
+                elseif ((strpos($l1, 'merk/type') !== false || $l1 === 'merk' || $l1 === 'merk/tipe') && $isCleanText($v1)) $cur['merk_type'] = $v1;
+                elseif ((strpos($l1, 'tahun/warna') !== false || $l1 === 'tahun') && $isCleanText($v1)) $cur['tahun_warna'] = $v1;
+                elseif ((strpos($l1, 'no polisi') !== false || $l1 === 'nopol') && $isCleanText($v1)) $cur['nopol'] = $v1;
+                elseif ($l1 === 'atas nama' && $isCleanText($v1)) $cur['atas_nama'] = $v1;
+                elseif ((strpos($l1, 'nilai harga wajar') !== false || strpos($l1, 'nilai pasar') !== false || strpos($l1, 'harga pasar') !== false)) $cur['nilai_pasar'] = SimpleXlsxReader::parseCurrencyValue($v1);
+                elseif ((strpos($l1, 'nilai taksasi bank') !== false || strpos($l1, 'nilai taksasi') !== false)) $cur['nilai_taksasi'] = SimpleXlsxReader::parseCurrencyValue($v1);
+
+                if (strpos($l2, 'nama pemilik saat ini') !== false && $isCleanText($v2)) $cur['nama_pemilik_skrg'] = $v2;
+                elseif (strpos($l2, 'alamat pemilik') !== false && $isCleanText($v2)) $cur['alamat_pemilik'] = $v2;
+                elseif (strpos($l2, 'no bpkb') !== false && $isCleanText($v2)) $cur['no_bpkb'] = $v2;
+                elseif (strpos($l2, 'no rangka') !== false && $isCleanText($v2)) $cur['no_rangka'] = $v2;
+                elseif (strpos($l2, 'no mesin') !== false && $isCleanText($v2)) $cur['no_mesin'] = $v2;
+                elseif (strpos($l2, 'masa berlaku stnk') !== false && $isCleanText($v2)) $cur['stnk'] = SimpleXlsxReader::parseDateValue($v2) ?: '';
+            }
+
+            $done = $finalize($cur);
+            if ($done !== null) {
+                $items[] = $done;
+            }
         }
 
         return $items;
@@ -1834,6 +1923,75 @@ class AnalisisKreditImporter
         return 'KMK';
     }
 
+    /**
+     * Sinkronkan ulang data jaminan_kendaraan untuk suatu id_pengajuan dari daftar agunan hasil parse Excel
+     * (digunakan saat re-upload MASTER Excel pada pengajuan yang sudah ada).
+     */
+    public static function syncKendaraanForPengajuan(PDO $pdo, int $idPengajuan, array $agunanList, string $namaDebitur): void
+    {
+        $kendaraanItems = array_values(array_filter(
+            $agunanList,
+            static fn($ag) => strtolower(trim((string) ($ag['jenis_agunan'] ?? ''))) === 'kendaraan'
+        ));
+        if (empty($kendaraanItems)) {
+            return;
+        }
+        $colsKendaraan = [];
+        try {
+            $stmtCols = $pdo->query("SHOW COLUMNS FROM `jaminan_kendaraan`");
+            foreach ($stmtCols->fetchAll(PDO::FETCH_ASSOC) as $c) {
+                $colsKendaraan[$c['Field']] = true;
+            }
+        } catch (Throwable $e) {
+            return;
+        }
+        if (empty($colsKendaraan)) {
+            return;
+        }
+
+        $pdo->prepare("DELETE FROM jaminan_kendaraan WHERE id_pengajuan = ?")->execute([$idPengajuan]);
+        foreach ($kendaraanItems as $ag) {
+            $nilaiPasar = SimpleXlsxReader::parseCurrencyValue($ag['nilai_pasar'] ?? 0);
+            $persenTaksasi = (float) ($ag['persen_taksasi'] ?? 70.0) ?: 70.0;
+            $nilaiTaksasi = SimpleXlsxReader::parseCurrencyValue($ag['nilai_taksasi'] ?? 0);
+            if ($nilaiTaksasi <= 0 && $nilaiPasar > 0) {
+                $nilaiTaksasi = round($nilaiPasar * ($persenTaksasi / 100), 2);
+            }
+            $nilaiLikuidasi = SimpleXlsxReader::parseCurrencyValue($ag['nilai_likuidasi'] ?? 0);
+            if ($nilaiLikuidasi <= 0 && $nilaiTaksasi > 0) {
+                $nilaiLikuidasi = round($nilaiTaksasi * 0.70, 2);
+            }
+            $stnkDate = SimpleXlsxReader::parseDateValue($ag['masa_berlaku_stnk'] ?? '');
+            $noBpkb = trim((string) ($ag['no_bpkb'] ?? $ag['nomor_dokumen'] ?? ''));
+            $kendData = [
+                'id_pengajuan' => $idPengajuan,
+                'merk' => trim((string) ($ag['merk_kendaraan'] ?? $ag['merk'] ?? 'Kendaraan')),
+                'tipe' => trim((string) ($ag['tipe_kendaraan'] ?? $ag['tipe'] ?? '')),
+                'tahun_pembuatan' => (int) ($ag['tahun_pembuatan'] ?? $ag['tahun'] ?? (date('Y') - 5)),
+                'warna' => trim((string) ($ag['warna'] ?? '')),
+                'no_polisi' => trim((string) ($ag['no_polisi'] ?? $ag['nopol'] ?? $ag['nomor_dokumen'] ?? '')),
+                'no_rangka' => trim((string) ($ag['no_rangka'] ?? '')),
+                'no_mesin' => trim((string) ($ag['no_mesin'] ?? '')),
+                'nama_pemilik' => trim((string) ($ag['nama_pemilik'] ?? $ag['atas_nama'] ?? $namaDebitur)),
+                'nilai_pasar' => $nilaiPasar,
+                'persentase_taksasi' => $persenTaksasi,
+                'nilai_taksasi' => $nilaiTaksasi,
+                'tipe_valuasi' => 'manual',
+                'nilai_taksasi_manual' => $nilaiTaksasi,
+                'nilai_likuidasi' => $nilaiLikuidasi,
+                'no_bpkb' => $noBpkb ?: null,
+                'no_stnk' => $noBpkb ?: null,
+                'masa_berlaku_stnk' => $stnkDate ?: null,
+            ];
+            $kendData = array_filter($kendData, static fn($k) => isset($colsKendaraan[$k]), ARRAY_FILTER_USE_KEY);
+            if (!empty($kendData)) {
+                $kCols = implode(', ', array_map(static fn($c) => "`$c`", array_keys($kendData)));
+                $kPh = implode(', ', array_fill(0, count($kendData), '?'));
+                $pdo->prepare("INSERT INTO jaminan_kendaraan ({$kCols}) VALUES ({$kPh})")->execute(array_values($kendData));
+            }
+        }
+    }
+
     private function mapJenisPekerjaanForm(string $rawJenisPekerjaan): string
     {
         $norm = function_exists('normalizeJenisPekerjaan')
@@ -2073,7 +2231,15 @@ class AnalisisKreditImporter
         $tujuanKredit = strtoupper(trim((string) ($pinjaman['tujuan_pinjaman'] ?? 'MODAL USAHA / KONSUMTIF')));
 
         $pekerjaanText = strtoupper(trim((string) ($pekerjaan['jenis_pekerjaan'] ?? 'WIRASWASTA')));
-        $jenisPekerjaanForm = $this->mapJenisPekerjaanForm($pekerjaanText);
+        // Identitas kategori mengikuti data jenis pinjaman / template MASTER PINJAMAN Excel, bukan asumsi nama pekerjaan
+        $jenisPinjamanUpper = strtoupper($jenisPinjaman);
+        if (strpos($jenisPinjamanUpper, 'PPPK') !== false || strpos($jenisPinjamanUpper, 'P3K') !== false) {
+            $jenisPekerjaanForm = 'pppk';
+        } elseif (strpos($jenisPinjamanUpper, 'PERANGKAT DESA') !== false) {
+            $jenisPekerjaanForm = 'perangkat_desa';
+        } else {
+            $jenisPekerjaanForm = 'umum';
+        }
 
         // Hitung estimasi angsuran menggunakan engine resmi 4 sistem
         $angsuranHitung = hitungAngsuranKredit($plafon, $sukuBunga, $jw, $sistemAngsuran, $jangkaTempo);

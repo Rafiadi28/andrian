@@ -127,7 +127,7 @@ $stmt_jaminan_tanah = $pdo->prepare("SELECT * FROM jaminan_tanah_bangunan WHERE 
 $stmt_jaminan_tanah->execute([$id]);
 $jaminan_tanah = $stmt_jaminan_tanah->fetchAll(PDO::FETCH_ASSOC);
 
-$stmt_jaminan_kendaraan = $pdo->prepare("SELECT * FROM jaminan_kendaraan WHERE id_pengajuan = ?");
+$stmt_jaminan_kendaraan = $pdo->prepare("SELECT * FROM jaminan_kendaraan WHERE id_pengajuan = ? ORDER BY id_jaminan ASC");
 $stmt_jaminan_kendaraan->execute([$id]);
 $jaminan_kendaraan = $stmt_jaminan_kendaraan->fetchAll(PDO::FETCH_ASSOC);
 
@@ -577,16 +577,22 @@ if ($is_pegawai) {
 }
 
 // Agunan description (sesuai kolom DB real: jenis_surat / nomor_surat, merk / no_polisi / tahun_pembuatan)
-$agunan_desc = 'Tanpa Agunan / Tidak Tersedia';
+$has_agunan_tambahan = !empty($jaminan_tanah) || !empty($jaminan_kendaraan) || !empty($jaminan_emas) || !empty($jaminan_cc);
+$agunan_desc = ($is_pegawai && !$has_agunan_tambahan) ? 'Tanpa Agunan Tambahan (Jaminan SK)' : 'Tanpa Agunan / Tidak Tersedia';
 $agunan_items = [];
 if (!empty($jaminan_tanah)) {
-    foreach ($jaminan_tanah as $jt) {
-        $agunan_items[] = trim(($jt['jenis_surat'] ?? 'SHM') . ' ' . ($jt['nomor_surat'] ?? $jt['jenis_sertifikat'] ?? '')) . ' a.n ' . ($jt['atas_nama'] ?? '-');
+    foreach ($jaminan_tanah as $idxTanah => $jt) {
+        $labelTanah = count($jaminan_tanah) > 1 ? 'Tanah/Bangunan ' . ($idxTanah + 1) . ': ' : '';
+        $agunan_items[] = $labelTanah . trim(($jt['jenis_surat'] ?? 'SHM') . ' ' . ($jt['nomor_surat'] ?? $jt['jenis_sertifikat'] ?? '')) . ' a.n ' . ($jt['atas_nama'] ?? '-');
     }
 }
 if (!empty($jaminan_kendaraan)) {
-    foreach ($jaminan_kendaraan as $jk) {
-        $agunan_items[] = trim(($jk['merk'] ?? 'Kendaraan') . ' ' . ($jk['tipe'] ?? '') . ' (' . ($jk['tahun_pembuatan'] ?? $jk['tahun'] ?? '-') . ', ' . ($jk['no_polisi'] ?? '-') . ')');
+    $totalKend = count($jaminan_kendaraan);
+    foreach ($jaminan_kendaraan as $idxKend => $jk) {
+        $labelKend = $totalKend > 1 ? 'Kendaraan ' . ($idxKend + 1) . ': ' : '';
+        $merkTipe = trim(($jk['merk'] ?? 'Kendaraan') . ' ' . ($jk['tipe'] ?? ''));
+        $tahunNopol = trim(($jk['tahun_pembuatan'] ?? $jk['tahun'] ?? '-') . ', ' . ($jk['no_polisi'] ?: ($jk['no_bpkb'] ?? '-')));
+        $agunan_items[] = $labelKend . $merkTipe . ' (' . $tahunNopol . ')';
     }
 }
 if (!empty($jaminan_emas)) {
@@ -1722,11 +1728,32 @@ foreach ($signature_roles as $sig) {
             </tr>
             <tr>
                 <th>Ringkasan Nilai Agunan</th>
-                <td>Pasar: Rp <?= number_format($total_collateral_pasar, 0, ',', '.') ?> | Taksasi: <strong>Rp <?= number_format($total_collateral, 0, ',', '.') ?></strong> | Likuidasi: Rp <?= number_format($total_collateral_likuidasi, 0, ',', '.') ?> (LTV: <?= number_format($ltv_ratio, 1) ?>%)</td>
+                <td>
+                    <?php if (!$has_agunan_tambahan && $is_pegawai): ?>
+                        <span>Tanpa Agunan Tambahan (Jaminan SK)</span>
+                    <?php else: ?>
+                        Pasar: Rp <?= number_format($total_collateral_pasar, 0, ',', '.') ?> | Taksasi: <strong>Rp <?= number_format($total_collateral, 0, ',', '.') ?></strong> | Likuidasi: Rp <?= number_format($total_collateral_likuidasi, 0, ',', '.') ?> (LTV: <?= number_format($ltv_ratio, 1) ?>%)
+                    <?php endif; ?>
+                </td>
             </tr>
             <tr>
                 <th>Objek Agunan</th>
-                <td><?= htmlspecialchars($agunan_desc) ?></td>
+                <td>
+                    <?php if (count($agunan_items) > 1): ?>
+                        <ol style="margin:0; padding-left:18px; line-height:1.45;">
+                            <?php foreach ($agunan_items as $agItemTxt): ?>
+                                <li><?= htmlspecialchars($agItemTxt) ?></li>
+                            <?php endforeach; ?>
+                        </ol>
+                    <?php else: ?>
+                        <?= htmlspecialchars($agunan_desc) ?>
+                    <?php endif; ?>
+                    <?php if ($is_pegawai && !empty($data['bidang_usaha'])): ?>
+                        <div style="margin-top:4px; font-size:10px; color:#334155;">
+                            <strong>Informasi SK:</strong> <?= htmlspecialchars($data['bidang_usaha']) ?>
+                        </div>
+                    <?php endif; ?>
+                </td>
             </tr>
         </table>
     </div>
@@ -1936,6 +1963,152 @@ foreach ($signature_roles as $sig) {
         </div>
     </div>
 </div>
+
+<?php if (!empty($jaminan_kendaraan)): ?>
+    <?php foreach ($jaminan_kendaraan as $idxKend => $jk): ?>
+        <?php
+        $kendNo = $idxKend + 1;
+        $kendTotal = count($jaminan_kendaraan);
+        $kendPemilikBpkb = trim((string)($jk['nama_pemilik'] ?? '')) ?: $nama_pemohon;
+        $kendAlamat = trim((string)($jk['alamat_agunan'] ?? $data['alamat_ktp'] ?? '-'));
+        $kendJenis = trim((string)($jk['jenis_kendaraan'] ?? '')) ?: 'KENDARAAN BERMOTOR';
+        $kendMerkTipe = trim(($jk['merk'] ?? '-') . (!empty($jk['tipe']) ? ' / ' . $jk['tipe'] : ''));
+        $kendTahunWarna = trim(($jk['tahun_pembuatan'] ?? '-') . (!empty($jk['warna']) ? ' / ' . $jk['warna'] : ''));
+        $kendNopol = trim((string)($jk['no_polisi'] ?? '')) ?: '-';
+        $kendBpkb = trim((string)($jk['no_bpkb'] ?? $jk['no_stnk'] ?? '')) ?: '-';
+        $kendRangka = trim((string)($jk['no_rangka'] ?? '')) ?: '-';
+        $kendMesin = trim((string)($jk['no_mesin'] ?? '')) ?: '-';
+        $kendStnk = !empty($jk['masa_berlaku_stnk']) ? date('d/m/Y', strtotime((string)$jk['masa_berlaku_stnk'])) : '-';
+        $kendPasar = (float)($jk['nilai_pasar'] ?? 0);
+        $kendTaksasi = (float)($jk['nilai_taksasi'] ?? ($kendPasar * 0.70));
+        $kendLikuidasi = (float)($jk['nilai_likuidasi'] ?? ($kendTaksasi * 0.70));
+        $kendPersen = (float)($jk['persentase_taksasi'] ?? ($kendPasar > 0 && $kendTaksasi > 0 ? round(($kendTaksasi / $kendPasar) * 100, 1) : 70));
+        ?>
+        <div class="print-page page-break" id="page-kendaraan-<?= $kendNo ?>">
+            <div class="topmeta">
+                <div><?= date('d/m/y, H:i') ?></div>
+                <div><?= $pengajuan_label ?></div>
+            </div>
+
+            <div class="bank-header">
+                <div class="bank-logo">
+                    <img src="logobawon.png" alt="Logo Bank Wonosobo" style="display:block; width:100%; height:100%; object-fit:contain;">
+                </div>
+                <div class="bank-text">
+                    <div class="bank-name">PT BPR BANK WONOSOBO (PERSERODA)</div>
+                    <div class="bank-addr">
+                        Kantor Pusat: Jl. Ahmad Yani No. 160 Wonosobo 56311<br>
+                        Telp: (0286) 321293 &nbsp;|&nbsp; Email: bprbankwonosobo@yahoo.co.id
+                    </div>
+                </div>
+            </div>
+
+            <hr class="rule">
+
+            <div class="doc-title" style="margin-bottom:10px;">
+                LAPORAN HASIL PENILAIAN KENDARAAN BERMOTOR<?= $kendTotal > 1 ? ' (' . $kendNo . ' dari ' . $kendTotal . ')' : '' ?>
+            </div>
+
+            <div class="section-box">
+                <div class="section-head light">Identitas Pemeriksaan &amp; Pemilik Agunan</div>
+                <table class="rincian-table">
+                    <tr>
+                        <th>Nama Debitur</th>
+                        <td><?= htmlspecialchars($nama_pemohon) ?></td>
+                        <th>Tanggal Pemeriksaan</th>
+                        <td><?= htmlspecialchars($tgl_analisa_print) ?></td>
+                    </tr>
+                    <tr>
+                        <th>No. HP Debitur</th>
+                        <td><?= htmlspecialchars($data['no_hp'] ?? '-') ?></td>
+                        <th>Kategori Pengajuan</th>
+                        <td><?= htmlspecialchars(strtoupper(str_replace('_', ' ', $jenis_pek))) ?></td>
+                    </tr>
+                    <tr>
+                        <th>Nama Pemilik BPKB</th>
+                        <td><strong><?= htmlspecialchars($kendPemilikBpkb) ?></strong></td>
+                        <th>Nama Pemilik Saat Ini</th>
+                        <td><?= htmlspecialchars($kendPemilikBpkb) ?></td>
+                    </tr>
+                    <tr>
+                        <th>Alamat</th>
+                        <td colspan="3"><?= htmlspecialchars($kendAlamat) ?></td>
+                    </tr>
+                </table>
+            </div>
+
+            <div class="section-box">
+                <div class="section-head light">Spesifikasi Agunan Kendaraan #<?= $kendNo ?></div>
+                <table class="rincian-table">
+                    <tr>
+                        <th>Jenis Kendaraan</th>
+                        <td><?= htmlspecialchars($kendJenis) ?></td>
+                        <th>Nomor BPKB</th>
+                        <td><?= htmlspecialchars($kendBpkb) ?></td>
+                    </tr>
+                    <tr>
+                        <th>Merek dan Tipe</th>
+                        <td><strong><?= htmlspecialchars($kendMerkTipe) ?></strong></td>
+                        <th>Nomor Rangka</th>
+                        <td><?= htmlspecialchars($kendRangka) ?></td>
+                    </tr>
+                    <tr>
+                        <th>Tahun dan Warna</th>
+                        <td><?= htmlspecialchars($kendTahunWarna) ?></td>
+                        <th>Nomor Mesin</th>
+                        <td><?= htmlspecialchars($kendMesin) ?></td>
+                    </tr>
+                    <tr>
+                        <th>Nomor Polisi</th>
+                        <td><strong><?= htmlspecialchars($kendNopol) ?></strong></td>
+                        <th>Masa Berlaku STNK</th>
+                        <td><?= htmlspecialchars($kendStnk) ?></td>
+                    </tr>
+                </table>
+            </div>
+
+            <div class="section-box">
+                <div class="section-head light">Hasil Penilaian Kendaraan</div>
+                <table class="rincian-table">
+                    <tr>
+                        <th>Nilai Harga Wajar (Pasar)</th>
+                        <td class="val-highlight">Rp <?= number_format($kendPasar, 0, ',', '.') ?></td>
+                    </tr>
+                    <tr>
+                        <th>Nilai Taksasi Bank (<?= number_format($kendPersen, 1) ?>%)</th>
+                        <td class="val-highlight"><strong>Rp <?= number_format($kendTaksasi, 0, ',', '.') ?></strong></td>
+                    </tr>
+                    <tr>
+                        <th>Nilai Likuidasi</th>
+                        <td>Rp <?= number_format($kendLikuidasi, 0, ',', '.') ?></td>
+                    </tr>
+                </table>
+                <div style="padding:8px 10px; font-size:10px; line-height:1.45; border-top:1px solid #e2e8f0;">
+                    <strong>Pendapat Pemeriksa Tentang Kondisi Agunan:</strong><br>
+                    Kami telah melakukan peninjauan terhadap objek di atas, dan menurut kami kendaraan tersebut LAYAK untuk dijadikan agunan kredit pada PT. BPR BANK WONOSOBO (PERSERODA) dengan nilai taksasi sebagai pertimbangan collateral sebesar <strong>Rp <?= number_format($kendTaksasi, 0, ',', '.') ?></strong>. Kami yakin bahwa objek yang dinilai adalah yang dimaksudkan oleh bank dan penilaian didasarkan pada data yang tersedia.
+                </div>
+            </div>
+
+            <div class="signature-block" style="grid-template-columns: repeat(<?= count($ttd_data) ?: 1 ?>, 1fr); margin-top:14px;">
+                <?php foreach ($ttd_data as $ttd): ?>
+                    <div class="sig-col">
+                        <div class="sig-title"><?= htmlspecialchars($ttd['title']) ?></div>
+                        <div class="sig-date">Tgl. <?= $ttd['tanggal'] ?></div>
+                        <div class="sig-name"><?= htmlspecialchars($ttd['nama']) ?></div>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+
+            <div class="footer-note">
+                <div>Dokumen ini dicetak secara otomatis oleh Sistem Informasi Pengajuan Kredit – Bank Wonosobo</div>
+                <div class="footer-row">
+                    <span>Tanggal &amp; Waktu Cetak: <?= $cetak_timestamp ?></span>
+                    <span>Lampiran Penilaian Kendaraan #<?= $kendNo ?></span>
+                </div>
+            </div>
+        </div>
+    <?php endforeach; ?>
+<?php endif; ?>
 
 <!-- ============================================================ -->
 <!-- PAGE 3: LEMBAR KEPUTUSAN KREDIT                              -->

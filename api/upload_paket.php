@@ -157,6 +157,11 @@ try {
                     $idPengajuan,
                 ]);
         }
+        // Sinkronkan objek kendaraan dari MASTER Excel jika ada pada sheet KENDARAAN
+        $agunanUpd = $extracted['parsed_data']['agunan'] ?? [];
+        if (!empty($agunanUpd)) {
+            AnalisisKreditImporter::syncKendaraanForPengajuan($pdo, $idPengajuan, $agunanUpd, (string) ($extracted['nama_debitur'] ?? ''));
+        }
     }
 
     // 2. Simpan MASTER Excel ke folder MASTER (dengan versioning, tidak menimpa versi lama)
